@@ -1,8 +1,3 @@
-import json
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
-
 from django.contrib.auth import get_user_model
 from django.db.models import Avg, Count
 from django.utils import timezone
@@ -13,13 +8,23 @@ from .models import AvaliacaoEvento, EventoSocial, Inscricao
 from .serializers import AvaliacaoEventoSerializer, EventoSocialSerializer, InscricaoSerializer
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
-from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from rest_framework.views import APIView
+from apps.users.permissions import (
+    IsCommonParticipant,
+    IsEventOwnerOrAdmin,
+    IsOrganizerAdminOrReadOnly,
+    IsOrganizerOrAdmin,
+)
+from .services import cancelar_inscricao
+from sigeo_core.throttling import ScopedRateLimitMixin
+from .geocoding import search_nominatim
 
 
-class GeocodificarEnderecoView(APIView):
+class GeocodificarEnderecoView(ScopedRateLimitMixin, APIView):
     permission_classes = []
+    rate_limit_scope = "geocoding"
 
     def get(self, request):
         query = (request.query_params.get('q') or '').strip()
@@ -27,30 +32,7 @@ class GeocodificarEnderecoView(APIView):
         if len(query) < 3:
             return Response([])
 
-        params = urlencode({
-            'format': 'jsonv2',
-            'addressdetails': 1,
-            'limit': 5,
-            'countrycodes': 'br',
-            'q': query,
-        })
-        url = f'https://nominatim.openstreetmap.org/search?{params}'
-        nominatim_request = Request(
-            url,
-            headers={
-                'Accept-Language': 'pt-BR',
-                'User-Agent': 'SIGEO-PS/1.0 (academic project)',
-            },
-        )
-
-        try:
-            with urlopen(nominatim_request, timeout=8) as response:
-                payload = json.loads(response.read().decode('utf-8'))
-        except (HTTPError, URLError, TimeoutError, ValueError):
-            return Response(
-                {'detail': 'Não foi possível buscar endereços agora. Tente novamente em instantes.'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+        payload = search_nominatim(query, limit=5)
 
         suggestions = []
         for item in payload if isinstance(payload, list) else []:
@@ -74,14 +56,19 @@ class GeocodificarEnderecoView(APIView):
         return Response(suggestions)
 
 
-class EventoSocialListCreateView(generics.ListCreateAPIView):
+class EventoSocialListCreateView(ScopedRateLimitMixin, generics.ListCreateAPIView):
     queryset = EventoSocial.objects.all()
     serializer_class = EventoSocialSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsOrganizerAdminOrReadOnly]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['categoria']
     search_fields = ['titulo', 'descricao']
     ordering_fields = ['data_hora', 'criado_em']
+    rate_limit_scope = "event_write"
+    rate_limit_methods = {"POST"}
+
+    def perform_create(self, serializer):
+        serializer.save(organizador=self.request.user)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -100,14 +87,18 @@ class EventoSocialListCreateView(generics.ListCreateAPIView):
         
 
 
-class EventoSocialDetailView(generics.RetrieveUpdateDestroyAPIView):
+class EventoSocialDetailView(ScopedRateLimitMixin, generics.RetrieveUpdateDestroyAPIView):
     queryset = EventoSocial.objects.all()
     serializer_class = EventoSocialSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsEventOwnerOrAdmin]
+    rate_limit_scope = "event_write"
+    rate_limit_methods = {"PUT", "PATCH", "DELETE"}
 
 
-class InscreverEventoView(APIView):
-    permission_classes = [IsAuthenticated]
+class InscreverEventoView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "enrollment"
+    rate_limit_methods = {"POST"}
 
     def post(self, request):
         # Tenta pegar o ID do evento que o React enviou no pacote (suporta 'evento' ou 'evento_id')
@@ -116,52 +107,71 @@ class InscreverEventoView(APIView):
         if not evento_id:
             return Response({"error": "ID do evento não fornecido no corpo da requisição."}, status=status.HTTP_400_BAD_REQUEST)
         
-        # Pega o evento no banco de dados
+        # Retain the existing 404 response for an unknown event ID.
         evento = get_object_or_404(EventoSocial, id=evento_id)
+        serializer = InscricaoSerializer(
+            data={"evento": evento.pk},
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        inscricao = serializer.save(participante=request.user)
 
-        if evento.organizador == request.user:
-            return Response({"error": "Você não pode se inscrever no seu próprio evento."},status=status.HTTP_400_BAD_REQUEST)
-        
-        # Verifica se o banco de dados JÁ TEM essa inscrição salva
-        if Inscricao.objects.filter(participante=request.user, evento=evento).exists():
-            return Response({"error": "Você já está inscrito neste evento."}, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Se chegou até aqui, cria a inscrição tranquilamente com o usuário logado
-        Inscricao.objects.create(participante=request.user, evento=evento)
-        
-        return Response({"mensagem": "Inscrição confirmada com sucesso!"}, status=status.HTTP_201_CREATED)
+        mensagem = (
+            "Inscrição confirmada com sucesso!"
+            if inscricao.status == "confirmada"
+            else "Você entrou na lista de espera."
+        )
+        return Response(
+            {
+                "mensagem": mensagem,
+                "status": inscricao.status,
+                "inscricao": InscricaoSerializer(inscricao).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 class MinhasInscricoesView(generics.ListAPIView):
     serializer_class = InscricaoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommonParticipant]
 
     def get_queryset(self):
         return Inscricao.objects.filter(participante=self.request.user)
     
 
-class CancelarInscricaoView(APIView):
-    permission_classes = [IsAuthenticated]
+class CancelarInscricaoView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "enrollment"
+    rate_limit_methods = {"DELETE"}
 
     def delete(self, request, evento_id):
-        # Busca a inscrição específica deste usuário para este evento
-        inscricao = get_object_or_404(Inscricao, evento_id=evento_id, participante=request.user)
+        inscricao, promovida = cancelar_inscricao(
+            evento_id=evento_id,
+            participante=request.user,
+        )
 
-        # Deleta a inscrição do banco de dados (libera a vaga e permite nova inscrição futura)
-        inscricao.delete()
-
-        return Response({"mensagem": "Inscrição cancelada com sucesso!"},status=status.HTTP_200_OK)
+        return Response(
+            {
+                "mensagem": "Inscrição cancelada com sucesso!",
+                "status": inscricao.status,
+                "promovida": InscricaoSerializer(promovida).data if promovida else None,
+            },
+            status=status.HTTP_200_OK,
+        )
     
 
 class InscricoesRecebidasView(generics.ListAPIView):
     serializer_class = InscricaoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOrganizerOrAdmin]
 
     def get_queryset(self):
+        if self.request.user.role == 'admin':
+            return Inscricao.objects.all()
         return Inscricao.objects.filter(evento__organizador=self.request.user)
 
 
-class AvaliarEventoView(APIView):
-    permission_classes = [IsAuthenticated]
+class AvaliarEventoView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "evaluation"
 
     def post(self, request, evento_id):
         evento = get_object_or_404(EventoSocial, id=evento_id)
@@ -197,7 +207,7 @@ class AvaliarEventoView(APIView):
 
 
 class ImpactoSocialView(APIView):
-    permission_classes = []
+    permission_classes = [IsOrganizerOrAdmin]
 
     def get(self, request):
         hoje = timezone.now()

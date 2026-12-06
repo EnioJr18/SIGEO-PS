@@ -27,6 +27,30 @@ class EventDescriptionSuggestionAPITests(APITestCase):
             "descricao_atual": "Atendimento gratuito para comunidade.",
         }
 
+    def test_participant_cannot_request_event_description_suggestion(self):
+        self.user.role = "comum"
+        self.user.save(update_fields=["role"])
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.post(
+            reverse("sugerir-descricao-evento"), self.payload, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_organizer_can_request_event_description_suggestion(self):
+        self.client.force_authenticate(user=self.user)
+
+        with patch(
+            "apps.ai_integration.views.get_event_description_suggestion",
+            return_value={"sugestao": "Descrição gerada.", "fonte": "gemini"},
+        ):
+            response = self.client.post(
+                reverse("sugerir-descricao-evento"), self.payload, format="json"
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
     @patch("apps.ai_integration.views.get_event_description_suggestion")
     def test_endpoint_retorna_sugestao_do_service(self, mocked_service):
         mocked_service.return_value = {"sugestao": "Descricao completa gerada pela IA.", "fonte": "gemini"}

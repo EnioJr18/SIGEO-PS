@@ -52,6 +52,17 @@ function formatHttpError(response) {
     return 'Você não tem permissão para realizar esta ação.';
   }
 
+  if (response.status === 429) {
+    const retryAfter = response.headers.get('Retry-After');
+    return retryAfter
+      ? `Muitas solicitações. Aguarde ${retryAfter} segundo(s) e tente novamente.`
+      : 'Muitas solicitações. Aguarde um pouco e tente novamente.';
+  }
+
+  if (response.status === 503) {
+    return 'Serviço temporariamente indisponível. Tente novamente em instantes.';
+  }
+
   if (response.status === 404) {
     return 'O recurso solicitado não foi encontrado.';
   }
@@ -68,6 +79,10 @@ function formatHttpError(response) {
 }
 
 async function readErrorDetails(response) {
+  if (response.status === 429 || response.status === 503) {
+    return formatHttpError(response);
+  }
+
   const contentType = response.headers.get('content-type') || ''
 
   if (contentType.includes('application/json')) {

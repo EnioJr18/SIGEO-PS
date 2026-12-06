@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 import environ
 from datetime import timedelta
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -21,6 +22,78 @@ DEBUG = env('DEBUG')
 GEMINI_API_KEY = env('GEMINI_API_KEY', default='')
 GEMINI_MODEL = env('GEMINI_MODEL', default='gemini-2.5-flash')
 ALLOWED_HOSTS = ['*']
+
+REDIS_URL = os.environ.get('REDIS_URL') or (
+    'redis://127.0.0.1:6379/0' if DEBUG else ''
+)
+if not REDIS_URL:
+    raise ImproperlyConfigured(
+        'REDIS_URL precisa estar configurada para habilitar a proteção compartilhada da API.'
+    )
+
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_URL,
+        'KEY_PREFIX': 'sigeo:cache',
+        'TIMEOUT': 300,
+    },
+    'ratelimit': {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_URL,
+        'KEY_PREFIX': 'sigeo:ratelimit',
+        'TIMEOUT': 300,
+    },
+    'geocoding': {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_URL,
+        'KEY_PREFIX': 'sigeo:geocoding',
+        'TIMEOUT': 86400,
+    },
+}
+
+# Só ler X-Forwarded-For depois de configurar explicitamente a quantidade de
+# proxies confiáveis da implantação. O padrão local usa REMOTE_ADDR.
+RATE_LIMIT_TRUSTED_PROXY_HOPS = int(os.environ.get('RATE_LIMIT_TRUSTED_PROXY_HOPS', '0'))
+NOMINATIM_USER_AGENT = os.environ.get('NOMINATIM_USER_AGENT', 'SIGEO-PS/2.0')
+
+SIGEO_RATE_LIMITS = {
+    'global': {
+        'ip': {'minute': 120},
+        'user': {'minute': 240},
+    },
+    'login': {'ip': {'minute': 5, 'hour': 30}},
+    'register': {'ip': {'hour': 5}},
+    'token_refresh': {'ip': {'hour': 60}},
+    'ai_chat': {
+        'user': {'minute': 5, 'day': 30},
+        'ip': {'minute': 20, 'day': 120},
+    },
+    'ai_description': {
+        'user': {'minute': 3, 'day': 15},
+        'ip': {'minute': 12, 'day': 60},
+    },
+    'geocoding': {
+        'user': {'minute': 10, 'hour': 60},
+        'ip': {'minute': 30, 'hour': 300},
+    },
+    'event_write': {
+        'user': {'minute': 20, 'hour': 100},
+        'ip': {'minute': 60, 'hour': 300},
+    },
+    'enrollment': {
+        'user': {'minute': 10, 'hour': 60},
+        'ip': {'minute': 30, 'hour': 120},
+    },
+    'evaluation': {
+        'user': {'minute': 10, 'hour': 60},
+        'ip': {'minute': 30, 'hour': 120},
+    },
+    'profile_write': {
+        'user': {'minute': 10, 'hour': 60},
+        'ip': {'minute': 30, 'hour': 120},
+    },
+}
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -128,7 +201,9 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
-    'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend']
+    'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend'],
+    'DEFAULT_THROTTLE_CLASSES': ['sigeo_core.throttling.GlobalRateThrottle'],
+    'EXCEPTION_HANDLER': 'sigeo_core.exceptions.api_exception_handler',
 }
 
 AUTH_USER_MODEL = 'users.CustomUser'

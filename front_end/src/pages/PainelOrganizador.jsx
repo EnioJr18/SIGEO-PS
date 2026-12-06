@@ -41,13 +41,16 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
     );
   }
 
-  // Agrupa os IDs para saber quantas pessoas estão em cada evento
+  // Mantém projetos com histórico, mas conta somente inscrições ativas.
   const contagemPorEvento = inscricoes.reduce((acc, inscricao) => {
-    acc[inscricao.evento] = (acc[inscricao.evento] || 0) + 1;
+    acc[inscricao.evento] = acc[inscricao.evento] || 0;
+    if (inscricao.status !== 'cancelada') {
+      acc[inscricao.evento] += 1;
+    }
     return acc;
   }, {});
   const totalProjetos = Object.keys(contagemPorEvento).length;
-  const totalInscritos = inscricoes.length;
+  const totalInscritos = inscricoes.filter((inscricao) => inscricao.status !== 'cancelada').length;
 
   const handleConfirmarExclusao = async () => {
     if (!eventoParaExcluir) return;
@@ -110,7 +113,7 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
           </div>
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition-shadow">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Inscritos recebidos</span>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Inscrições ativas</span>
               <Users aria-hidden="true" className="w-5 h-5 text-blue-600" />
             </div>
             <strong className="text-3xl font-extrabold text-slate-900">{totalInscritos}</strong>

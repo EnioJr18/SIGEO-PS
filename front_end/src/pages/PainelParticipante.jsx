@@ -14,11 +14,36 @@ const statusStyles = {
   cancelada: 'bg-red-50 text-red-700 border-red-200',
 };
 
+const statusLabels = {
+  confirmada: 'Inscrição confirmada',
+  pendente: 'Lista de espera',
+  cancelada: 'Inscrição cancelada',
+};
+
+function separarInscricoes(inscricoes) {
+  const agora = Date.now();
+  const futuras = [];
+  const passadas = [];
+
+  inscricoes.forEach((inscricao) => {
+    if (new Date(inscricao.evento_data).getTime() >= agora) {
+      futuras.push(inscricao);
+    } else {
+      passadas.push(inscricao);
+    }
+  });
+
+  futuras.sort((a, b) => new Date(a.evento_data) - new Date(b.evento_data));
+  passadas.sort((a, b) => new Date(b.evento_data) - new Date(a.evento_data));
+  return { futuras, passadas };
+}
+
 function StatusBadge({ status }) {
-  const label = status || 'confirmada';
+  const normalizedStatus = status || 'confirmada';
+  const label = statusLabels[normalizedStatus] || statusLabels.confirmada;
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold capitalize ${statusStyles[label] || statusStyles.confirmada}`}>
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${statusStyles[normalizedStatus] || statusStyles.confirmada}`}>
       <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
       {label}
     </span>
@@ -56,27 +81,9 @@ export default function PainelParticipante() {
         email: dadosPerfil.email || ''
       });
 
-      // Lógica de Viagem no Tempo: Separa o Futuro (Agenda) do Passado (Histórico)
-      const agora = new Date();
-      const inscricoesFuturas = [];
-      const inscricoesPassadas = [];
-
-      dadosInscricoes.forEach(insc => {
-        const dataEvento = new Date(insc.evento_data);
-        if (dataEvento >= agora) {
-          inscricoesFuturas.push(insc);
-        } else {
-          inscricoesPassadas.push(insc);
-        }
-      });
-
-      // Ordena a agenda para o evento mais próximo aparecer primeiro
-      inscricoesFuturas.sort((a, b) => new Date(a.evento_data) - new Date(b.evento_data));
-      // Ordena o histórico para o evento mais recente aparecer primeiro
-      inscricoesPassadas.sort((a, b) => new Date(b.evento_data) - new Date(a.evento_data));
-
-      setAgenda(inscricoesFuturas);
-      setHistorico(inscricoesPassadas);
+      const { futuras, passadas } = separarInscricoes(dadosInscricoes);
+      setAgenda(futuras);
+      setHistorico(passadas);
     } catch (error) {
       console.error("Erro ao carregar dados:", error);
       setMensagem({ tipo: 'erro', texto: 'Não foi possível carregar as suas informações.' });
@@ -140,7 +147,10 @@ export default function PainelParticipante() {
       await cancelarInscricao(inscricao.evento);
       setMensagem({ tipo: 'sucesso', texto: 'Inscrição cancelada com sucesso.' });
           setConfirmDialog(null);
-      await carregarDados();
+          const inscricoesAtualizadas = await getMinhasInscricoes();
+          const { futuras, passadas } = separarInscricoes(inscricoesAtualizadas);
+          setAgenda(futuras);
+          setHistorico(passadas);
     } catch (error) {
       setMensagem({ tipo: 'erro', texto: error.message || 'Erro ao cancelar inscrição.' });
           setConfirmDialog(null);
@@ -313,7 +323,7 @@ export default function PainelParticipante() {
                       {new Date(insc.evento_data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
                     </p>
                   </div>
-                  {insc.status !== 'cancelada' && (
+                    {insc.status !== 'cancelada' && (
                     <Button
                       onClick={() => handleCancelarInscricao(insc)}
                       variant="secondary"
@@ -349,7 +359,7 @@ export default function PainelParticipante() {
                     <h3 className="text-lg font-bold text-slate-800">{insc.evento_titulo}</h3>
                     <p className="text-slate-500 mt-1">Realizado em: {new Date(insc.evento_data).toLocaleDateString('pt-BR')}</p>
                   </div>
-                  <Button
+                  {insc.status === 'confirmada' && <Button
                     type="button"
                     variant="secondary"
                     className="bg-amber-100 text-amber-700 hover:bg-amber-200 border-amber-100"
@@ -358,7 +368,7 @@ export default function PainelParticipante() {
                   >
                     <Star aria-hidden="true" className="w-4 h-4" />
                     {avaliacoesEnviadas.has(insc.evento) ? 'Avaliado' : 'Avaliar evento'}
-                  </Button>
+                  </Button>}
                 </div>
               ))
             )}

@@ -23,6 +23,7 @@ Este repositório reúne **backend Django/DRF** e **frontend React/Tailwind CSS*
 - [Arquitetura geral](#arquitetura-geral)
 - [Estrutura de pastas](#estrutura-de-pastas)
 - [Como rodar o backend](#como-rodar-o-backend)
+- [Ambiente local com Docker](#ambiente-local-com-docker)
 - [Como rodar o frontend](#como-rodar-o-frontend)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Rotas principais da API](#rotas-principais-da-api)
@@ -223,6 +224,64 @@ http://127.0.0.1:8000
 
 Observação: se o `DATABASE_URL` apontar para um banco remoto, como Neon, confirme o ambiente antes de executar `migrate`.
 
+## Ambiente local com Docker
+
+Requisitos: Docker Desktop com Docker Compose. Na raiz do repositório, inicie o PostGIS, o backend e o frontend:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+O backend fica em `http://localhost:8000` e o frontend em `http://localhost:5173`. Consulte os logs com:
+
+```powershell
+docker compose logs -f
+```
+
+As migrations não são executadas automaticamente. Quando necessário, execute-as manualmente e crie um superusuário com:
+
+```powershell
+docker compose exec backend python manage.py check
+docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py createsuperuser
+```
+
+Execute a suíte isolada no banco de testes dedicado com:
+
+```powershell
+docker compose --profile test run --rm test
+```
+
+Encerre os serviços com `docker compose down`. Os dados do PostgreSQL permanecem no volume nomeado `postgres_data` e serão reutilizados na próxima inicialização. Remover esse volume apaga os dados do banco e é uma operação destrutiva; não faz parte do encerramento normal.
+
+### Redis e limites de requisições
+
+O Compose também inicia `redis:7.4-alpine`, sem porta publicada nem volume persistente. O backend usa `REDIS_URL=redis://redis:6379/0`; o serviço de testes usa a base Redis `2` e prefixos próprios. Os aliases `default`, `ratelimit` e `geocoding` separam cache geral, contadores e resultados de endereços.
+
+As políticas são configuradas em `SIGEO_RATE_LIMITS` em `back/sigeo_core/settings.py`. Os limites iniciais são:
+
+| Escopo | Usuário | IP |
+| --- | --- | --- |
+| API geral | 240/minuto | 120/minuto para visitantes anônimos |
+| Login | — | 5/minuto e 30/hora |
+| Cadastro | — | 5/hora |
+| Renovação de token | — | 60/hora |
+| Chatbot | 5/minuto e 30/dia | 20/minuto e 120/dia |
+| Sugestão de descrição | 3/minuto e 15/dia | 12/minuto e 60/dia |
+| Geocodificação | 10/minuto e 60/hora | 30/minuto e 300/hora |
+| Escrita de evento | 20/minuto e 100/hora | 60/minuto e 300/hora |
+| Inscrição e cancelamento | 10/minuto e 60/hora | 30/minuto e 120/hora |
+| Avaliação e alteração de perfil | 10/minuto e 60/hora | 30/minuto e 120/hora |
+
+Os escopos sensíveis incrementam contadores separados por usuário e por IP. Consultas públicas e demais operações usam o limite geral. Exceder um limite retorna HTTP 429 e `Retry-After`. Se Redis falhar, a API falha fechada com HTTP 503; ela não troca para contadores locais.
+
+`REDIS_URL` é obrigatório quando `DEBUG=False`; sem essa variável o Django não inicia. Em desenvolvimento, o padrão aponta para Redis local em `127.0.0.1:6379`, mas o serviço precisa estar ativo. Em implantação futura, todas as instâncias devem usar o mesmo Redis compartilhado e a variável deve apontar para esse serviço privado.
+
+O Nominatim usa cache de 24 horas e uma trava atômica compartilhada que permite iniciar no máximo uma chamada externa por segundo entre todas as instâncias e os dois caminhos de geocodificação. A busca de endereços exige ação explícita do usuário. As sugestões e o mapa exibem atribuição ao OpenStreetMap. Não envie endereços pessoais ou confidenciais.
+
+Por padrão, a identificação de IP usa `REMOTE_ADDR`. `X-Forwarded-For` só é considerado quando `RATE_LIMIT_TRUSTED_PROXY_HOPS` está configurado com a cadeia de proxies previamente verificada. Antes de ativar isso em produção, confirme os proxies e a quantidade de saltos da implantação.
+
 ## Como rodar o frontend
 
 Comandos para Windows/PowerShell:
@@ -239,13 +298,12 @@ Por padrão, o Vite disponibiliza o frontend em:
 http://localhost:5173
 ```
 
-Atualmente, o frontend usa a constante `API_BASE` em `front_end/src/api.js`, apontando para:
+O frontend usa `VITE_API_URL` quando configurada; por padrão, `API_BASE` aponta para:
 
 ```js
 http://localhost:8000/api
 ```
 
-Não há uso de `VITE_API_URL` no frontend atual. Essa variável pode ser uma melhoria futura para facilitar deploys em ambientes diferentes.
 
 ## Variáveis de ambiente
 

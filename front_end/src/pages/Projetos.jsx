@@ -20,13 +20,22 @@ const categoryOptions = [
   { value: 'outro', label: 'Outros' },
 ];
 
-export default function Projetos({ eventos, handleParticipar, inscricoesConfirmadas = [], isLoading = false }) {
+export default function Projetos({ eventos, handleParticipar, minhasInscricoes = [], canParticipate = false, isLoading = false }) {
   // Estado local para controlar o Modal nesta página
   const [eventoSelecionado, setEventoSelecionado] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const hasActiveFilters = Boolean(searchTerm.trim() || selectedCategory);
   const linkComprovacao = getLinkComprovacao(eventoSelecionado);
+  const inscricaoEventoSelecionado = minhasInscricoes.find(
+    (inscricao) => String(inscricao.evento) === String(eventoSelecionado?.id)
+  );
+  const inscricaoAtiva = inscricaoEventoSelecionado && inscricaoEventoSelecionado.status !== 'cancelada';
+  const statusInscricaoLabel = {
+    confirmada: 'Inscrição confirmada',
+    pendente: 'Lista de espera',
+    cancelada: 'Inscrição cancelada',
+  }[inscricaoEventoSelecionado?.status];
 
   const filteredEventos = eventos.filter((evento) => {
     const search = searchTerm.trim().toLowerCase();
@@ -228,27 +237,39 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
             </div>
 
             <div className="p-6 border-t border-slate-100 bg-white flex flex-col sm:flex-row sm:justify-end gap-3">
+              {statusInscricaoLabel && (
+                <p className={`self-center mr-auto rounded-full px-3 py-2 text-sm font-bold ${
+                  inscricaoEventoSelecionado.status === 'confirmada'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : inscricaoEventoSelecionado.status === 'pendente'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-700'
+                }`} role="status" aria-live="polite">
+                  {statusInscricaoLabel}
+                </p>
+              )}
               <button 
                 onClick={() => setEventoSelecionado(null)}
                 className="px-6 py-3 rounded-full font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 Voltar
               </button>
-              <button 
+              {canParticipate && <button
                 onClick={() => {
                   if (handleParticipar) handleParticipar(eventoSelecionado.id);
-                  setEventoSelecionado(null);
                 }}
                 className={`px-6 py-3 rounded-full font-bold text-white shadow-md transition-all hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                  inscricoesConfirmadas.some(insc => insc.evento === eventoSelecionado.id)
+                  inscricaoAtiva
                     ? 'bg-red-500 hover:bg-red-600'
                     : 'bg-blue-600 hover:bg-blue-500'
                 }`}
               >
-                {inscricoesConfirmadas.some(insc => insc.evento === eventoSelecionado.id)
-                  ? "Cancelar Inscrição"
-                  : "Confirmar Inscrição"}
-              </button>
+                {inscricaoAtiva
+                  ? "Cancelar inscrição"
+                  : inscricaoEventoSelecionado?.status === 'cancelada'
+                    ? "Refazer inscrição"
+                    : "Inscrever-se"}
+              </button>}
             </div>
 
           </div>

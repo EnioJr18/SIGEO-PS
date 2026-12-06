@@ -57,14 +57,25 @@ export default function Home({
   setSearchValue,
   handleSearch,
   handleParticipar,
-  inscricoesConfirmadas,
+  minhasInscricoes = [],
+  canParticipate = false,
   setToastMessage,
   eventoSelecionado,
   setEventoSelecionado,
   handleCategoryFilter,
+  canManageEvents = false,
 }) {
     const navigate = useNavigate();
     const linkComprovacao = getLinkComprovacao(eventoSelecionado);
+  const inscricaoEventoSelecionado = minhasInscricoes.find(
+    (inscricao) => String(inscricao.evento) === String(eventoSelecionado?.id)
+  );
+  const inscricaoAtiva = inscricaoEventoSelecionado && inscricaoEventoSelecionado.status !== 'cancelada';
+  const statusInscricaoLabel = {
+    confirmada: 'Inscrição confirmada',
+    pendente: 'Lista de espera',
+    cancelada: 'Inscrição cancelada',
+  }[inscricaoEventoSelecionado?.status];
   return (
     <>
       {/* ========================================= */}
@@ -110,10 +121,10 @@ export default function Home({
               <Map aria-hidden="true" className="w-5 h-5" />
               Explorar mapa
             </Button>
-            <Button as={Link} to="/criar-evento" variant="secondary" size="lg" className="bg-white hover:bg-slate-100 text-emerald-900">
+            {canManageEvents && <Button as={Link} to="/criar-evento" variant="secondary" size="lg" className="bg-white hover:bg-slate-100 text-emerald-900">
               <Plus aria-hidden="true" className="w-5 h-5" />
               Cadastrar projeto
-            </Button>
+            </Button>}
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-w-4xl mx-auto">
@@ -163,7 +174,8 @@ export default function Home({
                   }
                 }}
                 onParticipar={handleParticipar}
-                inscricoesConfirmadas={inscricoesConfirmadas}
+                inscricoesConfirmadas={minhasInscricoes}
+                canParticipate={canParticipate}
               />
             </div>
           </div>
@@ -334,6 +346,17 @@ export default function Home({
 
             {/* Rodapé do Modal com Botões */}
             <div className="p-6 border-t border-slate-100 bg-white flex flex-col sm:flex-row justify-end gap-3">
+              {statusInscricaoLabel && (
+                <p className={`self-center mr-auto rounded-full px-3 py-2 text-sm font-bold ${
+                  inscricaoEventoSelecionado.status === 'confirmada'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : inscricaoEventoSelecionado.status === 'pendente'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-700'
+                }`} role="status" aria-live="polite">
+                  {statusInscricaoLabel}
+                </p>
+              )}
               <button 
                 onClick={() => setEventoSelecionado(null)}
                 className="px-6 py-3 rounded-full font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors w-full sm:w-auto text-center"
@@ -342,21 +365,23 @@ export default function Home({
               </button>
               
               {/* O Botão Mágico que muda de estado */}
-              <button 
+              {canParticipate && <button
                 onClick={() => {
                   if (handleParticipar) handleParticipar(eventoSelecionado.id);
                   // Removemos o setEventoSelecionado(null) daqui para o modal não fechar na cara do usuário!
                 }}
                 className={`px-6 py-3 rounded-full font-bold text-white shadow-md transition-all hover:-translate-y-0.5 w-full sm:w-auto text-center ${
-                  inscricoesConfirmadas?.some(insc => insc.evento === eventoSelecionado.id)
+                  inscricaoAtiva
                     ? "bg-red-500 hover:bg-red-600" // Se já tá inscrito, fica vermelho para cancelar
                     : "bg-emerald-600 hover:bg-emerald-500" // Se não tá, fica verde para inscrever
                 }`}
               >
-                {inscricoesConfirmadas?.some(insc => insc.evento === eventoSelecionado.id)
-                  ? "Cancelar Inscrição"
-                  : "Confirmar Inscrição"}
-              </button>
+                {inscricaoAtiva
+                  ? "Cancelar inscrição"
+                  : inscricaoEventoSelecionado?.status === 'cancelada'
+                    ? "Refazer inscrição"
+                    : "Inscrever-se"}
+              </button>}
             </div>
           </div>
         </div>
@@ -384,9 +409,9 @@ export default function Home({
             <Button as="a" href="#mapa" variant="secondary" size="lg" className="w-full sm:w-auto bg-white text-emerald-950 hover:bg-slate-100">
               Encontrar projetos
             </Button>
-            <Button as={Link} to="/criar-evento" size="lg" className="w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-emerald-950">
+            {canManageEvents && <Button as={Link} to="/criar-evento" size="lg" className="w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-emerald-950">
               Criar novo projeto
-            </Button>
+            </Button>}
           </div>
 
         </div>

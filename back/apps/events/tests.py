@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
+from django.core.cache import caches
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -109,14 +110,24 @@ class EventoAPITests(BackendAPITestCase):
     def test_criar_evento_sem_campos_obrigatorios_retorna_400(self):
         self.client.force_authenticate(user=self.organizador)
         payload = self.evento_payload()
-        for field in ["titulo", "descricao", "categoria", "data_hora"]:
+        for field in ["titulo", "descricao", "data_hora"]:
             payload.pop(field)
 
         response = self.client.post(reverse("evento-list-create"), payload, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        for field in ["titulo", "descricao", "categoria", "data_hora"]:
+        for field in ["titulo", "descricao", "data_hora"]:
             self.assertIn(field, response.data)
+
+    def test_categoria_ausente_usa_categoria_padrao(self):
+        self.client.force_authenticate(user=self.organizador)
+        payload = self.evento_payload()
+        payload.pop("categoria")
+
+        response = self.client.post(reverse("evento-list-create"), payload, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["categoria"], "outro")
 
     def test_criar_evento_sem_localizacao_retorna_400(self):
         self.client.force_authenticate(user=self.organizador)
@@ -206,12 +217,15 @@ class InscricaoAPITests(BackendAPITestCase):
 
     def test_cancelar_inscricao_funciona(self):
         inscricao = Inscricao.objects.create(participante=self.participante, evento=self.evento)
+        data_original = inscricao.data_inscricao
         self.client.force_authenticate(user=self.participante)
 
         response = self.client.delete(reverse("cancelar-inscricao", kwargs={"evento_id": self.evento.id}))
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertFalse(Inscricao.objects.filter(id=inscricao.id).exists())
+        inscricao.refresh_from_db()
+        self.assertEqual(inscricao.status, "cancelada")
+        self.assertEqual(inscricao.data_inscricao, data_original)
 
     def test_usuario_nao_cancela_inscricao_de_outra_pessoa(self):
         Inscricao.objects.create(participante=self.outro_participante, evento=self.evento)
@@ -312,6 +326,7 @@ class AvaliacaoAPITests(BackendAPITestCase):
 
 class ImpactoSocialAPITests(BackendAPITestCase):
     def test_endpoint_responde_com_banco_vazio(self):
+        self.client.force_authenticate(user=self.organizador)
         response = self.client.get(reverse("impacto-social"))
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -322,6 +337,7 @@ class ImpactoSocialAPITests(BackendAPITestCase):
         self.assertIsNone(response.data["media_avaliacao"])
 
     def test_endpoint_calcula_metricas_reais(self):
+        self.client.force_authenticate(user=self.organizador)
         futuro = self.criar_evento(categoria="saude")
         passado = self.criar_evento(
             titulo="Evento realizado",
@@ -346,13 +362,18 @@ class ImpactoSocialAPITests(BackendAPITestCase):
 
 
 class GeocodingAPITests(BackendAPITestCase):
+    def setUp(self):
+        super().setUp()
+        caches["ratelimit"].clear()
+        caches["geocoding"].clear()
+
     def test_query_curta_retorna_lista_vazia(self):
         response = self.client.get(reverse("geocodificar-endereco"), {"q": "ab"})
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data, [])
 
-    @patch("apps.events.views.urlopen")
+    @patch("apps.events.geocoding.urlopen")
     def test_resposta_valida_do_nominatim_retorna_sugestoes(self, mocked_urlopen):
         mocked_urlopen.return_value = FakeUrlOpenResponse([
             {"display_name": "Maceio, Alagoas, Brasil", "lat": "-9.6658", "lon": "-35.7353"}
@@ -365,7 +386,7 @@ class GeocodingAPITests(BackendAPITestCase):
         self.assertEqual(response.data[0]["latitude"], -9.6658)
         self.assertEqual(response.data[0]["longitude"], -35.7353)
 
-    @patch("apps.events.views.urlopen")
+    @patch("apps.events.geocoding.urlopen")
     def test_lat_lon_invalidos_sao_ignorados(self, mocked_urlopen):
         mocked_urlopen.return_value = FakeUrlOpenResponse([
             {"display_name": "Local invalido", "lat": "abc", "lon": "-35.7353"},
@@ -378,14 +399,14 @@ class GeocodingAPITests(BackendAPITestCase):
         self.assertEqual(len(response.data), 1)
         self.assertEqual(response.data[0]["label"], "Maceio")
 
-    @patch("apps.events.views.urlopen", side_effect=URLError("offline"))
+    @patch("apps.events.geocoding.urlopen", side_effect=URLError("offline"))
     def test_erro_externo_retorna_503_controlado(self, mocked_urlopen):
         response = self.client.get(reverse("geocodificar-endereco"), {"q": "Maceio"})
 
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertIn("detail", response.data)
 
-    @patch("apps.events.views.urlopen")
+    @patch("apps.events.geocoding.urlopen")
     def test_sem_resultados_retorna_lista_vazia(self, mocked_urlopen):
         mocked_urlopen.return_value = FakeUrlOpenResponse([])
 

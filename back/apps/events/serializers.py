@@ -1,37 +1,17 @@
-import json
-from urllib.error import URLError, HTTPError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
-
 from django.contrib.gis.geos import Point
+from django.db import transaction
 from rest_framework import serializers
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
+from .services import inscrever_participante
+from .geocoding import search_nominatim
 
 
 def geocode_endereco(endereco):
-    query = quote(endereco.strip())
+    query = " ".join(endereco.split())
     if not query:
         raise serializers.ValidationError({'endereco': 'Informe um endereço válido.'})
 
-    url = (
-        'https://nominatim.openstreetmap.org/search'
-        f'?format=jsonv2&addressdetails=1&limit=1&q={query}'
-    )
-    request = Request(
-        url,
-        headers={
-            'Accept-Language': 'pt-BR',
-            'User-Agent': 'SIGEO-PS/1.0',
-        },
-    )
-
-    try:
-        with urlopen(request, timeout=10) as response:
-            payload = json.loads(response.read().decode('utf-8'))
-    except (URLError, HTTPError, TimeoutError, ValueError):
-        raise serializers.ValidationError({
-            'endereco': 'Não foi possível consultar o mapa agora. Tente novamente em instantes.',
-        })
+    payload = search_nominatim(query, limit=1)
 
     if not payload:
         raise serializers.ValidationError({
@@ -56,7 +36,7 @@ class EventoSocialSerializer(serializers.ModelSerializer):
     link_comprovacao = serializers.URLField(required=False, allow_blank=True, allow_null=True)
     latitude = serializers.FloatField(write_only=True, required=False)
     longitude = serializers.FloatField(write_only=True, required=False)
-    organizador = serializers.HiddenField(default=serializers.CurrentUserDefault())
+    organizador = serializers.PrimaryKeyRelatedField(read_only=True)
     inscritos = serializers.SerializerMethodField()
 
     class Meta:
@@ -102,7 +82,19 @@ class EventoSocialSerializer(serializers.ModelSerializer):
 
         return super().create(validated_data)
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        if 'vagas' in validated_data:
+            instance = EventoSocial.objects.select_for_update().get(pk=instance.pk)
+            inscricoes_confirmadas = Inscricao.objects.filter(
+                evento=instance,
+                status='confirmada',
+            ).count()
+            if validated_data['vagas'] < inscricoes_confirmadas:
+                raise serializers.ValidationError({
+                    'vagas': 'O número de vagas não pode ficar abaixo das inscrições confirmadas.'
+                })
+
         endereco = validated_data.pop('endereco', '').strip()
         latitude = validated_data.pop('latitude', None)
         longitude = validated_data.pop('longitude', None)
@@ -146,28 +138,10 @@ class InscricaoSerializer(serializers.ModelSerializer):
         return obj.participante.email or "E-mail não cadastrado"
 
     def create(self, validated_data):
-        evento = validated_data['evento']
-        participante = validated_data['participante']
-        
-        inscricoes_confirmadas = Inscricao.objects.filter(
-            evento=evento, 
-            status='confirmada'
-        ).count()
-
-        novo_status = 'pendente' if inscricoes_confirmadas >= evento.vagas else 'confirmada'
-
-        inscricao_existente = Inscricao.objects.filter(evento=evento, participante=participante).first()
-
-        if inscricao_existente:
-            if inscricao_existente.status == 'cancelada':
-                inscricao_existente.status = novo_status
-                inscricao_existente.save()
-                return inscricao_existente
-            else:
-                raise serializers.ValidationError({"detalhe": "Já estás inscrito neste evento."})
-
-        validated_data['status'] = novo_status
-        return super().create(validated_data)
+        return inscrever_participante(
+            evento_id=validated_data["evento"].pk,
+            participante=validated_data["participante"],
+        )
 
 
 class AvaliacaoEventoSerializer(serializers.ModelSerializer):

@@ -15,6 +15,13 @@ class RegisterSerializer(serializers.ModelSerializer):
         model = CustomUser
         fields = ('id', 'username', 'email', 'first_name', 'password', 'role')
 
+    def validate_role(self, value):
+        if value == 'admin':
+            raise serializers.ValidationError(
+                'O perfil administrador só pode ser concedido por um mecanismo administrativo.'
+            )
+        return value
+
     def create(self, validated_data):
         user = CustomUser.objects.create_user(
             username=validated_data['username'],

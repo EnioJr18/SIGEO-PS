@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Home as HomeIcon, Menu, Sparkles, UserRound, X } from "lucide-react";
-import { Routes, Route, useNavigate } from "react-router-dom"; 
+import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
 
 import "./App.css";
 
@@ -26,9 +26,14 @@ import ListaInscritos from './pages/ListaInscritos';
 import PainelParticipante from './pages/PainelParticipante';
 import Perfil from './pages/Perfil';
 import Chatbot from './Chatbot';
+import ProtectedRoute from './components/auth/ProtectedRoute.jsx';
+
+const ORGANIZER_ROLES = ['organizador', 'admin'];
+const PARTICIPANT_ROLES = ['comum'];
 
 export default function App() {
   const navigate = useNavigate(); 
+  const location = useLocation();
   
   // ==========================================
   // ESTADOS GERAIS DA APLICAÇÃO
@@ -43,10 +48,15 @@ export default function App() {
   // ==========================================
   // ESTADOS DE AUTENTICAÇÃO E USUÁRIO
   // ==========================================
-  const isAuthenticated = !!(localStorage.getItem("accessToken") || localStorage.getItem("token"));
+  const [authStatus, setAuthStatus] = useState(() => (
+    localStorage.getItem("accessToken") || localStorage.getItem("token")
+      ? "checking"
+      : "anonymous"
+  ));
+  const isAuthenticated = authStatus === "authenticated";
   const [userName, setUserName] = useState(localStorage.getItem("userName") || "");
-  const [userRole, setUserRole] = useState(localStorage.getItem("userRole") || "");
-  const [inscricoesConfirmadas, setInscricoesConfirmadas] = useState([]);
+  const [userRole, setUserRole] = useState("");
+  const [minhasInscricoes, setMinhasInscricoes] = useState([]);
 
   // Estados de erro/sucesso dos formulários
   const [loginError, setLoginError] = useState("");
@@ -55,6 +65,50 @@ export default function App() {
   const [registerSuccess, setRegisterSuccess] = useState("");
   const displayName = userName || "Usuário";
   const firstName = displayName.trim().split(/\s+/)[0] || "Usuário";
+  const canManageEvents = ORGANIZER_ROLES.includes(userRole);
+  const canParticipate = authStatus === "anonymous"
+    || (isAuthenticated && userRole === "comum");
+  const displayedToastMessage = location.state?.accessDenied
+    ? "Seu perfil não tem acesso a esta página."
+    : toastMessage;
+
+  useEffect(() => {
+    let active = true;
+    const hasToken = localStorage.getItem("accessToken") || localStorage.getItem("token");
+
+    if (!hasToken) {
+      return () => { active = false; };
+    }
+
+    getProfile()
+      .then((profileInfo) => {
+        if (!active) return;
+        setUserName(profileInfo.username || profileInfo.first_name || "Usuário");
+        setUserRole(profileInfo.role || "");
+        localStorage.setItem("userName", profileInfo.username || profileInfo.first_name || "Usuário");
+        localStorage.setItem("userRole", profileInfo.role || "");
+        setAuthStatus("authenticated");
+      })
+      .catch(() => {
+        if (!active) return;
+        localStorage.removeItem("accessToken");
+        localStorage.removeItem("access");
+        localStorage.removeItem("token");
+        localStorage.removeItem("userRole");
+        setUserRole("");
+        setAuthStatus("anonymous");
+      });
+
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!location.state?.accessDenied) return undefined;
+    const timer = setTimeout(() => {
+      navigate(location.pathname, { replace: true, state: null });
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [location.pathname, location.state, navigate]);
 
   const refreshEventos = useCallback(async (filters = {}) => {
     try {
@@ -72,17 +126,24 @@ export default function App() {
   // EFEITOS (CARREGAMENTO INICIAL)
   // ==========================================
   useEffect(() => {
-    if (isAuthenticated) {
+    let active = true;
+    if (isAuthenticated && userRole === "comum") {
       getMinhasInscricoes()
-        .then(data => setInscricoesConfirmadas(Array.isArray(data) ? data : []))
+        .then(data => {
+          if (active) setMinhasInscricoes(Array.isArray(data) ? data : []);
+        })
         .catch(error => console.error("Erro ao puxar inscrições:", error));
     }
-  }, [isAuthenticated]);
+    return () => { active = false; };
+  }, [isAuthenticated, userRole]);
 
   useEffect(() => {
     const syncUserFromStorage = () => {
       setUserName(localStorage.getItem("userName") || "");
-      setUserRole(localStorage.getItem("userRole") || "");
+      if (!(localStorage.getItem("accessToken") || localStorage.getItem("token"))) {
+        setUserRole("");
+        setAuthStatus("anonymous");
+      }
     };
 
     window.addEventListener("storage", syncUserFromStorage);
@@ -141,16 +202,22 @@ export default function App() {
       return;
     }
     try {
-      const jaInscrito = inscricoesConfirmadas.some(inscricao => inscricao.evento === eventoId);
-      if (jaInscrito) {
+      const inscricaoAtual = minhasInscricoes.find(
+        (inscricao) => String(inscricao.evento) === String(eventoId)
+      );
+      if (inscricaoAtual && inscricaoAtual.status !== "cancelada") {
         await cancelarInscricao(eventoId);
         setToastMessage("Inscrição cancelada com sucesso.");
       } else {
-        await inscreverEvento(eventoId);
-        setToastMessage("Inscrição confirmada com sucesso! 🎉");
+        const resultado = await inscreverEvento(eventoId);
+        setToastMessage(
+          resultado?.status === "pendente"
+            ? "Você entrou na lista de espera."
+            : "Inscrição confirmada com sucesso! 🎉"
+        );
       }
       const atualizadas = await getMinhasInscricoes();
-      setInscricoesConfirmadas(Array.isArray(atualizadas) ? atualizadas : []);
+      setMinhasInscricoes(Array.isArray(atualizadas) ? atualizadas : []);
       await refreshEventos();
     } catch (error) {
       setToastMessage(error.message || "Erro ao processar sua solicitação.");
@@ -162,7 +229,11 @@ export default function App() {
   // ==========================================
   const handleLogout = (event) => {
     if (event) event.preventDefault();
-    localStorage.clear();
+    ["accessToken", "access", "token", "refreshToken", "userName", "userRole"].forEach((key) => localStorage.removeItem(key));
+    setAuthStatus("anonymous");
+    setUserRole("");
+    setUserName("");
+    setMinhasInscricoes([]);
     navigate("/"); 
   };
 
@@ -171,27 +242,26 @@ export default function App() {
     setLoginSuccess("");
     try {
       const data = await loginUser({ username: identifier.trim(), password });
-      if (data?.access) localStorage.setItem("accessToken", data.access);
-      if (data?.token) localStorage.setItem("token", data.token);
+      if (!data?.access) throw new Error("O login não retornou um token de acesso válido.");
+      localStorage.setItem("accessToken", data.access);
+      if (data?.refresh) localStorage.setItem("refreshToken", data.refresh);
+      setAuthStatus("checking");
 
-      try {
-        const profileInfo = await getProfile();
-        const profileName = profileInfo.username || profileInfo.first_name || identifier;
-        const roleFormatado = profileInfo.role === "organizador" ? "Organizador" : "Participante";
-        localStorage.setItem("userName", profileName);
-        localStorage.setItem("userRole", roleFormatado);
-        setUserName(profileName);
-        setUserRole(roleFormatado);
-      } catch {
-         localStorage.setItem("userName", identifier);
-         localStorage.setItem("userRole", "Participante");
-         setUserName(identifier);
-         setUserRole("Participante");
-      }
+      const profileInfo = await getProfile();
+      const profileName = profileInfo.username || profileInfo.first_name || identifier;
+      localStorage.setItem("userName", profileName);
+      localStorage.setItem("userRole", profileInfo.role || "");
+      setUserName(profileName);
+      setUserRole(profileInfo.role || "");
+      setAuthStatus("authenticated");
 
       setLoginSuccess("Entrada realizada com sucesso. Redirecionando...");
       setTimeout(() => navigate("/"), 800);
     } catch (error) {
+      ["accessToken", "access", "token", "refreshToken", "userRole"].forEach((key) => localStorage.removeItem(key));
+      setAuthStatus("anonymous");
+      setUserRole("");
+      setMinhasInscricoes([]);
       setLoginError(error.message || "Não foi possível entrar. Confira seus dados.");
     }
   };
@@ -237,16 +307,18 @@ export default function App() {
                 </span>
                 {userRole && (
                   <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs font-bold text-slate-300">
-                    {userRole}
+                    {userRole === "admin" ? "Administrador" : canManageEvents ? "Organizador" : "Participante"}
                   </span>
                 )}
               </div>
             )}
 
-            <button onClick={() => navigate("/criar-evento")} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-full text-sm font-bold shadow-md transition-all flex items-center justify-center whitespace-nowrap">
-              <span className="hidden sm:inline">Cadastrar projeto</span>
-              <span className="sm:hidden">+ Criar</span>
-            </button>
+            {canManageEvents && (
+              <button onClick={() => navigate("/criar-evento")} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-full text-sm font-bold shadow-md transition-all flex items-center justify-center whitespace-nowrap">
+                <span className="hidden sm:inline">Cadastrar projeto</span>
+                <span className="sm:hidden">+ Criar</span>
+              </button>
+            )}
 
             <button className="text-slate-300 hover:text-white p-2 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-lg" onClick={toggleMenu} aria-label="Abrir Menu">
               {isMobileMenuOpen ? (
@@ -264,8 +336,8 @@ export default function App() {
               <div className="flex items-center justify-between pb-6 mb-2 border-b border-slate-800">
                 <div>
                   <p className="text-base font-bold text-white">Olá, {userName}!</p>
-                  <span className={`text-xs px-2 py-0.5 rounded-full inline-block mt-1 ${userRole === "Organizador" ? "bg-teal-900 text-teal-300" : "bg-sky-900 text-sky-300"}`}>
-                    {userRole}
+                  <span className={`text-xs px-2 py-0.5 rounded-full inline-block mt-1 ${canManageEvents ? "bg-teal-900 text-teal-300" : "bg-sky-900 text-sky-300"}`}>
+                    {userRole === "admin" ? "Administrador" : canManageEvents ? "Organizador" : "Participante"}
                   </span>
                 </div>
               </div>
@@ -273,12 +345,12 @@ export default function App() {
 
             <button onClick={() => { navigate("/"); toggleMenu(); }} className="text-left text-slate-300 hover:text-white font-medium py-3 border-b border-slate-800/50">Início</button>
             <button onClick={() => { navigate("/projetos"); toggleMenu(); }} className="text-left text-slate-300 hover:text-white font-medium py-3 border-b border-slate-800/50">Eventos</button>
-            <button onClick={() => { navigate("/dashboard"); toggleMenu(); }} className="text-left text-slate-300 hover:text-white font-medium py-3 border-b border-slate-800/50">Impacto Social</button>
+            {canManageEvents && <button onClick={() => { navigate("/dashboard"); toggleMenu(); }} className="text-left text-slate-300 hover:text-white font-medium py-3 border-b border-slate-800/50">Impacto Social</button>}
 
             <div className="flex flex-col gap-4 pt-6 mt-2 border-t border-slate-800">
               {isAuthenticated ? (
                 <>
-                  {userRole === "Organizador" ? (
+                  {canManageEvents ? (
                     <button onClick={() => { navigate('/painel'); toggleMenu(); }} className="text-emerald-400 font-bold text-lg text-center">Meu Painel de Eventos</button>
                   ) : (
                     <button onClick={() => { navigate('/agenda'); toggleMenu(); }} className="text-emerald-400 font-bold text-lg text-center">Minha Agenda</button>
@@ -302,19 +374,19 @@ export default function App() {
       ========================================== */}
       <main className="flex-grow">
         <Routes>
-          <Route path="/" element={<Home eventos={eventos} isLoading={isLoadingEventos} searchValue={searchValue} setSearchValue={setSearchValue} handleSearch={handleSearch} handleParticipar={handleParticipar} inscricoesConfirmadas={inscricoesConfirmadas} setToastMessage={setToastMessage} eventoSelecionado={eventoSelecionado} setEventoSelecionado={setEventoSelecionado} handleCategoryFilter={handleCategoryFilter} />} />
-          <Route path="/projetos" element={<Projetos eventos={eventos} isLoading={isLoadingEventos} handleParticipar={handleParticipar} inscricoesConfirmadas={inscricoesConfirmadas} />} />
-          <Route path="/dashboard" element={<DashboardImpacto />} />
+          <Route path="/" element={<Home eventos={eventos} isLoading={isLoadingEventos} searchValue={searchValue} setSearchValue={setSearchValue} handleSearch={handleSearch} handleParticipar={handleParticipar} minhasInscricoes={minhasInscricoes} canParticipate={canParticipate} setToastMessage={setToastMessage} eventoSelecionado={eventoSelecionado} setEventoSelecionado={setEventoSelecionado} handleCategoryFilter={handleCategoryFilter} canManageEvents={canManageEvents} />} />
+          <Route path="/projetos" element={<Projetos eventos={eventos} isLoading={isLoadingEventos} handleParticipar={handleParticipar} minhasInscricoes={minhasInscricoes} canParticipate={canParticipate} />} />
+          <Route path="/dashboard" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={ORGANIZER_ROLES}><DashboardImpacto /></ProtectedRoute>} />
           
           {/* Rotas de Organização e Participação */}
-          <Route path="/painel" element={<PainelOrganizador eventos={eventos} onEventosChanged={refreshEventos} />} />
-          <Route path="/painel/lista/:id" element={<ListaInscritos />} />
-          <Route path="/agenda" element={<PainelParticipante />} />
-          <Route path="/perfil" element={<Perfil />} />
+          <Route path="/painel" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={ORGANIZER_ROLES}><PainelOrganizador eventos={eventos} onEventosChanged={refreshEventos} /></ProtectedRoute>} />
+          <Route path="/painel/lista/:id" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={['organizador']}><ListaInscritos /></ProtectedRoute>} />
+          <Route path="/agenda" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={PARTICIPANT_ROLES}><PainelParticipante /></ProtectedRoute>} />
+          <Route path="/perfil" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={['comum', 'organizador', 'admin']}><Perfil /></ProtectedRoute>} />
           
-          <Route path="/criar-evento" element={<CriarEvento onEventoSaved={refreshEventos} />} />
-          <Route path="/cadastrar-evento" element={<CriarEvento onEventoSaved={refreshEventos} />} />
-          <Route path="/editar-evento/:id" element={<CriarEvento onEventoSaved={refreshEventos} />} />
+          <Route path="/criar-evento" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={ORGANIZER_ROLES}><CriarEvento onEventoSaved={refreshEventos} /></ProtectedRoute>} />
+          <Route path="/cadastrar-evento" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={ORGANIZER_ROLES}><CriarEvento onEventoSaved={refreshEventos} /></ProtectedRoute>} />
+          <Route path="/editar-evento/:id" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={ORGANIZER_ROLES}><CriarEvento onEventoSaved={refreshEventos} /></ProtectedRoute>} />
           
           <Route path="/login" element={<Login onSubmit={handleLogin} loginError={loginError} loginSuccess={loginSuccess} />} />
           <Route path="/cadastro" element={<Cadastro onSubmit={handleRegister} registerError={registerError} registerSuccess={registerSuccess} />} />
@@ -322,11 +394,11 @@ export default function App() {
 
         <Chatbot />
 
-        {toastMessage && (
+        {displayedToastMessage && (
           <div className="fixed bottom-10 left-1/2 transform -translate-x-1/2 z-[200]">
             <div className="bg-slate-900 text-white px-6 py-3.5 rounded-full shadow-2xl flex items-center gap-3 border border-slate-700">
               <Sparkles aria-hidden="true" className="w-5 h-5 text-emerald-400" />
-              <span className="font-bold text-sm tracking-wide">{toastMessage}</span>
+              <span className="font-bold text-sm tracking-wide">{displayedToastMessage}</span>
             </div>
           </div>
         )}
@@ -360,9 +432,9 @@ export default function App() {
               <button type="button" onClick={() => navigate("/projetos")} className="text-left md:text-right text-slate-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 rounded">
                 Projetos
               </button>
-              <button type="button" onClick={() => navigate("/dashboard")} className="text-left md:text-right text-slate-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 rounded">
+              {canManageEvents && <button type="button" onClick={() => navigate("/dashboard")} className="text-left md:text-right text-slate-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 rounded">
                 Impacto Social
-              </button>
+              </button>}
               <button type="button" onClick={() => navigate(isAuthenticated ? "/perfil" : "/login")} className="text-left md:text-right text-slate-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 rounded">
                 {isAuthenticated ? "Perfil" : "Entrar"}
               </button>

@@ -3,7 +3,7 @@ import logging
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from .serializers import ChatMessageSerializer, EventDescriptionSuggestionSerializer
 from .services import (
     AIConfigurationError,
@@ -13,11 +13,14 @@ from .services import (
     get_ai_response,
     get_event_description_suggestion,
 )
+from apps.users.permissions import IsOrganizerOrAdmin
+from sigeo_core.throttling import ScopedRateLimitMixin
 
 logger = logging.getLogger(__name__)
 
-class ChatBotView(APIView):
+class ChatBotView(ScopedRateLimitMixin, APIView):
     permission_classes = [AllowAny] 
+    rate_limit_scope = "ai_chat"
 
     def post(self, request):
         serializer = ChatMessageSerializer(data=request.data)
@@ -33,8 +36,9 @@ class ChatBotView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-class EventDescriptionSuggestionView(APIView):
-    permission_classes = [IsAuthenticated]
+class EventDescriptionSuggestionView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsOrganizerOrAdmin]
+    rate_limit_scope = "ai_description"
 
     def post(self, request):
         serializer = EventDescriptionSuggestionSerializer(data=request.data)
