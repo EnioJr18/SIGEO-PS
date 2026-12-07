@@ -12,6 +12,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.events.models import AvaliacaoEvento, EventoSocial, Inscricao
+from apps.users.models import UserPreference
 
 
 User = get_user_model()
@@ -174,6 +175,110 @@ class EventoAPITests(BackendAPITestCase):
         self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
         self.assertEqual(list_response.data[0]["link_comprovacao"], "https://example.com/comprovacao")
         self.assertEqual(detail_response.data["link_comprovacao"], "https://example.com/comprovacao")
+
+
+class EventoHabilidadesDesejadasAPITests(BackendAPITestCase):
+    def test_create_event_normalizes_desired_skills(self):
+        self.client.force_authenticate(user=self.organizador)
+
+        response = self.client.post(
+            reverse("evento-list-create"),
+            self.evento_payload(
+                habilidades_desejadas=["  Ensino   infantil ", "ensino infantil", "Fotografia"]
+            ),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["habilidades_desejadas"], ["Ensino infantil", "Fotografia"])
+
+    def test_event_skills_default_to_empty_list_in_existing_creation_flow(self):
+        self.client.force_authenticate(user=self.organizador)
+
+        response = self.client.post(
+            reverse("evento-list-create"), self.evento_payload(), format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["habilidades_desejadas"], [])
+
+    def test_authorized_owner_can_edit_desired_skills(self):
+        evento = self.criar_evento()
+        self.client.force_authenticate(user=self.organizador)
+
+        response = self.client.patch(
+            reverse("evento-detail", kwargs={"pk": evento.pk}),
+            {"habilidades_desejadas": ["Comunicação"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["habilidades_desejadas"], ["Comunicação"])
+
+    def test_admin_can_edit_desired_skills_under_existing_admin_rules(self):
+        evento = self.criar_evento()
+        admin = User.objects.create_user(username="event_admin", password="pass", role="admin")
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.patch(
+            reverse("evento-detail", kwargs={"pk": evento.pk}),
+            {"habilidades_desejadas": ["Organização"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["habilidades_desejadas"], ["Organização"])
+
+    def test_desired_skills_validate_count_and_item_length(self):
+        self.client.force_authenticate(user=self.organizador)
+        invalid_skill_lists = [
+            [" "],
+            ["x" * 81],
+            [f"Habilidade {index}" for index in range(21)],
+        ]
+
+        for skills in invalid_skill_lists:
+            with self.subTest(count=len(skills)):
+                response = self.client.post(
+                    reverse("evento-list-create"),
+                    self.evento_payload(habilidades_desejadas=skills),
+                    format="json",
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_participant_and_other_organizer_cannot_edit_event_skills(self):
+        evento = self.criar_evento()
+        url = reverse("evento-detail", kwargs={"pk": evento.pk})
+
+        for user in (self.participante, self.outro_organizador):
+            with self.subTest(role=user.role):
+                self.client.force_authenticate(user=user)
+                response = self.client.patch(
+                    url,
+                    {"habilidades_desejadas": ["Alteração indevida"]},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        evento.refresh_from_db()
+        self.assertEqual(evento.habilidades_desejadas, [])
+
+    def test_public_event_does_not_expose_private_participant_preferences(self):
+        evento = self.criar_evento(habilidades_desejadas=["Ensino"])
+        UserPreference.objects.create(
+            user=self.participante,
+            habilidades=["Fotografia"],
+            personalizacao_ativa=True,
+        )
+
+        response = self.client.get(
+            reverse("evento-detail", kwargs={"pk": evento.pk})
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["habilidades_desejadas"], ["Ensino"])
+        self.assertNotIn("preferencias", response.data)
+        self.assertNotIn("habilidades", response.data)
 
 
 class InscricaoAPITests(BackendAPITestCase):

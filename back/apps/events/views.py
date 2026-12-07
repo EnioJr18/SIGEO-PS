@@ -5,7 +5,12 @@ from rest_framework import generics, filters, status
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
-from .serializers import AvaliacaoEventoSerializer, EventoSocialSerializer, InscricaoSerializer
+from .serializers import (
+    AvaliacaoEventoSerializer,
+    EventoSocialSerializer,
+    InscricaoSerializer,
+    RecommendationResultSerializer,
+)
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from rest_framework.permissions import IsAuthenticated
@@ -20,6 +25,7 @@ from apps.users.permissions import (
 from .services import cancelar_inscricao
 from sigeo_core.throttling import ScopedRateLimitMixin
 from .geocoding import search_nominatim
+from .recommendations import calcular_recomendacoes
 
 
 class GeocodificarEnderecoView(ScopedRateLimitMixin, APIView):
@@ -93,6 +99,18 @@ class EventoSocialDetailView(ScopedRateLimitMixin, generics.RetrieveUpdateDestro
     permission_classes = [IsEventOwnerOrAdmin]
     rate_limit_scope = "event_write"
     rate_limit_methods = {"PUT", "PATCH", "DELETE"}
+
+
+class EventosRecomendadosView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsAuthenticated, IsCommonParticipant]
+
+    def get(self, request):
+        recommendation_data = calcular_recomendacoes(request.user)
+        recommendation_data["resultados"] = RecommendationResultSerializer(
+            recommendation_data["resultados"],
+            many=True,
+        ).data
+        return Response(recommendation_data)
 
 
 class InscreverEventoView(ScopedRateLimitMixin, APIView):

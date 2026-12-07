@@ -5,11 +5,12 @@ import Button from '../components/ui/Button.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import PreferenciasParticipante from '../components/preferences/PreferenciasParticipante.jsx';
 
 export default function Perfil() {
   const [loading, setLoading] = useState(true);
   const [mensagem, setMensagem] = useState({ tipo: '', texto: '' });
-  const [perfil, setPerfil] = useState({ first_name: '', email: '' });
+  const [perfil, setPerfil] = useState({ first_name: '', email: '', role: '' });
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
@@ -18,7 +19,8 @@ export default function Perfil() {
       const dados = await getPerfil();
       setPerfil({
         first_name: dados.first_name || '',
-        email: dados.email || ''
+        email: dados.email || '',
+        role: dados.role || '',
       });
     } catch {
       setMensagem({ tipo: 'erro', texto: 'Não foi possível carregar suas informações.' });
@@ -136,6 +138,8 @@ export default function Perfil() {
               </div>
             </form>
           </div>
+
+          {perfil.role === 'comum' && <PreferenciasParticipante />}
 
           {/* Zona de Perigo (LGPD) */}
           <div className="bg-red-50 border border-red-200 p-6 md:p-8 rounded-3xl">

@@ -9,7 +9,7 @@
 ![JWT](https://img.shields.io/badge/Auth-JWT-black)
 ![IA](https://img.shields.io/badge/IA-Gemini-8E75B2)
 
-O **SIGEO-PS** é uma plataforma web para conectar organizadores, participantes e projetos sociais usando geolocalização, inscrições, avaliação de eventos, dashboard de impacto social e recursos de inteligência artificial.
+O **SIGEO-PS** é uma plataforma web para conectar organizadores, participantes e projetos sociais usando geolocalização, inscrições, avaliação de eventos, dashboard de impacto social e recursos de inteligência artificial, incluindo explicações em linguagem natural para compatibilidades calculadas pelo backend.
 
 O sistema permite cadastrar projetos/eventos sociais, localizar iniciativas em mapa, usar autocomplete de endereço com geocoding gratuito via OpenStreetMap/Nominatim, participar de projetos, acompanhar inscrições, avaliar eventos realizados e visualizar indicadores reais de impacto social. A IA está presente no chatbot e também no cadastro de evento, ajudando o organizador a sugerir ou melhorar a descrição do projeto.
 
@@ -27,6 +27,9 @@ Este repositório reúne **backend Django/DRF** e **frontend React/Tailwind CSS*
 - [Como rodar o frontend](#como-rodar-o-frontend)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Rotas principais da API](#rotas-principais-da-api)
+- [Preferências dos participantes](#preferências-dos-participantes)
+- [Recomendações determinísticas](#recomendações-determinísticas)
+- [Explicações de recomendações com Gemini](#explicações-de-recomendações-com-gemini)
 - [Geocoding e mapa](#geocoding-e-mapa)
 - [Avaliação de eventos](#avaliação-de-eventos)
 - [Impacto Social](#impacto-social)
@@ -129,6 +132,7 @@ O SIGEO-PS propõe uma solução web para:
 - SDK `google-genai`
 - Chatbot via `POST /api/ai/chat/`
 - Sugestão de descrição via `POST /api/ai/sugerir-descricao-evento/`
+- Explicação de compatibilidade via `POST /api/ai/explicar-recomendacao/`
 - Configuração por variáveis de ambiente: `GEMINI_API_KEY` e `GEMINI_MODEL`
 - Fallback local para manter a experiência quando o serviço externo estiver indisponível
 
@@ -224,6 +228,34 @@ http://127.0.0.1:8000
 
 Observação: se o `DATABASE_URL` apontar para um banco remoto, como Neon, confirme o ambiente antes de executar `migrate`.
 
+### Modo híbrido: Django no Windows e serviços de dados no Docker
+
+Para executar o Django pelo ambiente virtual do Windows usando somente o PostGIS e o Redis locais do Compose, inicie esses dois serviços na raiz do repositório:
+
+```powershell
+docker compose up -d db redis
+```
+
+Se o backend do Compose já estiver ocupando a porta 8000, pare somente esse serviço antes de iniciar o backend Windows:
+
+```powershell
+docker compose stop backend
+```
+
+No PowerShell, configure as conexões locais nesta sessão e inicie o Django:
+
+```powershell
+cd back
+$env:DATABASE_URL = "postgis://sigeo_dev:sigeo_local_dev_only@127.0.0.1:5432/sigeo_ps"
+$env:REDIS_URL = "redis://127.0.0.1:6379/0"
+.\.venv\Scripts\Activate.ps1
+python manage.py runserver 127.0.0.1:8000
+```
+
+Esses valores apontam para os serviços locais definidos no Compose e substituem URLs que possam estar no `.env`. O Redis só é publicado em `127.0.0.1`, sem exposição na rede. Em outro terminal, `npm run dev` inicia o Vite; ele usa a porta 5173 ou informa a porta alternativa caso ela esteja ocupada. As origens locais 5173 e 5174 estão autorizadas no Django.
+
+Para voltar ao backend em Docker, encerre o `runserver` Windows e execute `docker compose start backend`.
+
 ## Ambiente local com Docker
 
 Requisitos: Docker Desktop com Docker Compose. Na raiz do repositório, inicie o PostGIS, o backend e o frontend:
@@ -257,7 +289,7 @@ Encerre os serviços com `docker compose down`. Os dados do PostgreSQL permanece
 
 ### Redis e limites de requisições
 
-O Compose também inicia `redis:7.4-alpine`, sem porta publicada nem volume persistente. O backend usa `REDIS_URL=redis://redis:6379/0`; o serviço de testes usa a base Redis `2` e prefixos próprios. Os aliases `default`, `ratelimit` e `geocoding` separam cache geral, contadores e resultados de endereços.
+O Compose também inicia `redis:7.4-alpine`, sem volume persistente e com a porta do host restrita a `127.0.0.1:6379` para o modo híbrido. Dentro do Docker, o backend usa `REDIS_URL=redis://redis:6379/0`; o serviço de testes usa a base Redis `2` e prefixos próprios. Os aliases `default`, `ratelimit` e `geocoding` separam cache geral, contadores e resultados de endereços.
 
 As políticas são configuradas em `SIGEO_RATE_LIMITS` em `back/sigeo_core/settings.py`. Os limites iniciais são:
 
@@ -317,8 +349,6 @@ DEBUG=True
 DATABASE_URL=postgres://usuario:senha@host:5432/banco?sslmode=require
 GEMINI_API_KEY=sua_chave_gemini_aqui
 GEMINI_MODEL=gemini-2.5-flash
-ALLOWED_HOSTS=localhost,127.0.0.1
-CORS_ALLOWED_ORIGINS=http://localhost:5173
 ```
 
 Variáveis relevantes:
@@ -328,8 +358,8 @@ Variáveis relevantes:
 - `DATABASE_URL`: conexão com PostgreSQL/PostGIS.
 - `GEMINI_API_KEY`: chave usada pela integração com Gemini.
 - `GEMINI_MODEL`: modelo Gemini usado pelo serviço de IA. O projeto usa `gemini-2.5-flash` como padrão quando não houver outro valor configurado.
-- `ALLOWED_HOSTS`: hosts permitidos para o Django. No código atual está liberado de forma ampla para facilitar o MVP, mas deve ser restringido em produção.
-- `CORS_ALLOWED_ORIGINS`: origens permitidas para o frontend consumir a API.
+- `ALLOWED_HOSTS` está definido como `['*']` diretamente no código atual; deve ser restringido para os hosts reais antes de uma implantação pública. A entrada `ALLOWED_HOSTS` neste exemplo não é carregada pelo código atual.
+- `CORS_ALLOWED_ORIGINS` está definido diretamente em `settings.py`. A lista atual mantém a origem publicada e as origens locais `http://localhost:5173` e `http://localhost:5174`; não é uma variável lida do `.env`.
 - `GDAL_LIBRARY_PATH` e `GEOS_LIBRARY_PATH`: opcionais, úteis em ambientes que exigem configuração manual do GeoDjango.
 
 Importante: não versionar valores reais de `.env`, chaves Gemini, credenciais de banco ou segredos de produção.
@@ -352,12 +382,16 @@ http://localhost:8000/api
 | `GET` | `/api/users/perfil/` | Dados do usuário autenticado | Protegido |
 | `PATCH` | `/api/users/perfil/` | Atualização do perfil | Protegido |
 | `DELETE` | `/api/users/perfil/` | Exclusão da conta | Protegido |
+| `GET` | `/api/users/preferencias/` | Lê (ou cria vazias) as preferências do participante | Participante autenticado |
+| `PATCH` | `/api/users/preferencias/` | Atualiza parcialmente as preferências do próprio participante | Participante autenticado |
+| `DELETE` | `/api/users/preferencias/` | Exclui somente as preferências do próprio participante | Participante autenticado |
 
 ### Projetos sociais
 
 | Método | Rota | Descrição | Acesso |
 |---|---|---|---|
 | `GET` | `/api/eventos/` | Lista projetos sociais | Público |
+| `GET` | `/api/eventos/recomendados/` | Calcula compatibilidades determinísticas para o participante autenticado | Participante autenticado |
 | `POST` | `/api/eventos/` | Cria projeto social | Protegido |
 | `GET` | `/api/eventos/<id>/` | Detalha um projeto | Público |
 | `PATCH` | `/api/eventos/<id>/` | Atualiza projeto | Protegido |
@@ -386,6 +420,114 @@ http://localhost:8000/api
 |---|---|---|---|
 | `POST` | `/api/ai/chat/` | Envia mensagem para o chatbot com Gemini | Público |
 | `POST` | `/api/ai/sugerir-descricao-evento/` | Sugere ou melhora a descrição de um projeto social | Protegido |
+| `POST` | `/api/ai/explicar-recomendacao/` | Explica compatibilidade já calculada pelo backend | Participante autenticado com personalização ativa |
+
+## Preferências dos participantes
+
+O modelo `UserPreference` possui relação um para um com `CustomUser` e exclusão em cascata. Somente usuários autenticados com perfil `comum` podem acessar o endpoint; cada requisição opera exclusivamente sobre a conta autenticada. GET cria e retorna um registro vazio quando necessário, PATCH atualiza somente os campos enviados e DELETE responde `204` removendo apenas as preferências.
+
+Os campos `categorias_interesse`, `habilidades`, `dias_disponiveis` e `periodos_disponiveis` são listas opcionais. Categorias usam os mesmos códigos de `EventoSocial`: `saude`, `educacao`, `cultura`, `esporte`, `assistencia_social`, `meio_ambiente`, `tecnologia` e `outro`. Dias aceitos: `segunda`, `terca`, `quarta`, `quinta`, `sexta`, `sabado` e `domingo`; períodos: `manha`, `tarde` e `noite`. Categorias e habilidades repetidas são normalizadas sem diferenciar maiúsculas de minúsculas. São aceitas até 20 habilidades, cada uma com até 80 caracteres.
+
+`regiao_interesse` é opcional e aceita até 120 caracteres. `localizacao_referencia` também é opcional, usa SRID 4326 e é representada como `{ "latitude": -9.6, "longitude": -35.7 }`. Trata-se de uma localização aproximada; não informe endereço residencial. Não há coleta automática. `raio_km` aceita valores inteiros de 1 a 500 e requer uma localização de referência.
+
+`personalizacao_ativa` começa como `false`. A pessoa participante precisa ativá-la explicitamente. Desativar mantém os dados cadastrados; excluir preferências é uma ação separada. A Sprint 2A não calculava recomendações nem enviava o conjunto de preferências à IA. A explicação posterior usa somente o score e fatos determinísticos necessários, conforme a seção de explicações.
+
+Eventos expõem o campo opcional `habilidades_desejadas`, lista de até 20 textos com até 80 caracteres cada. Organizadores autorizados e administradores podem editar esse campo pelas permissões já existentes; participantes não podem alterar eventos.
+
+## Recomendações determinísticas
+
+`GET /api/eventos/recomendados/` exige JWT e perfil `comum`. O cálculo usa somente as preferências da pessoa autenticada. Se não houver registro, personalização ativa ou critérios comparáveis, o endpoint retorna uma estrutura vazia com `estado` e `mensagem` explicativos. O endpoint não cria nem altera preferências.
+
+São considerados eventos futuros e não cancelados, exceto os organizados pela própria pessoa. Eventos com inscrição `confirmada` ou `pendente` são excluídos; uma inscrição `cancelada` não impede nova recomendação. Eventos lotados continuam elegíveis por causa da lista de espera. Não há limite mínimo de pontuação: eventos com zero ou sem dimensões comparáveis continuam na resposta.
+
+O motor é determinístico e não usa Gemini ou qualquer chamada externa. Cada evento é comparado nas dimensões disponíveis, com pesos-base: categorias 35%, habilidades 25%, disponibilidade 20% e localização 20%. Dimensões sem dados dos dois lados são removidas por evento, e os pesos restantes são normalizados. A pontuação final é `soma(pontuação_da_dimensão × peso_normalizado) / soma(pesos_avaliados)`, arredondada a duas casas decimais. Se nenhuma dimensão puder ser avaliada, `pontuacao` é `null`.
+
+- **Categorias:** 100 quando a categoria do evento estiver entre os interesses; caso contrário, 0.
+- **Habilidades:** proporção das habilidades desejadas pelo evento que a pessoa oferece. A comparação remove espaços excedentes, acentos e diferenças entre maiúsculas/minúsculas; duplicações não contam duas vezes.
+- **Disponibilidade:** compara dia da semana e período. Os períodos locais em `America/Maceio` são manhã 05:00–11:59, tarde 12:00–17:59 e noite 18:00–04:59. Se ambos os critérios forem informados, cada um vale metade da dimensão; se somente um estiver preenchido, a dimensão usa apenas esse critério.
+- **Localização:** usa distância geográfica PostGIS para a localização aproximada, se houver ponto e raio. Dentro do raio vale 100; fora, 0. O cálculo não geocodifica nem retorna as coordenadas privadas.
+
+Os resultados são ordenados por maior pontuação e, em empate, pela data/hora do evento e identificador. A resposta contém dados públicos do evento, pontuação, detalhamento por dimensão, pesos normalizados, justificativas e dimensões não avaliadas. A consulta usa `Exists` para excluir inscrições ativas em uma única consulta correlacionada, e a distância é anotada no PostGIS; o restante do ranking é calculado na aplicação. Como não há paginação global e esta sprint não limita a quantidade de resultados, um volume muito alto de eventos futuros pode exigir paginação ou uma etapa de otimização posterior.
+
+Exemplo ilustrativo:
+
+```json
+{
+  "estado": "ok",
+  "personalizacao_ativa": true,
+  "mensagem": "Compatibilidades calculadas com base nas suas preferências.",
+  "resultados": [
+    {
+      "evento": {
+        "id": 15,
+        "titulo": "Ação de educação ambiental",
+        "descricao": "Atividade comunitária de educação ambiental.",
+        "categoria": "meio_ambiente",
+        "data_hora": "2027-03-20T09:00:00-03:00",
+        "endereco_texto": "Centro, Maceió",
+        "vagas": 20,
+        "habilidades_desejadas": ["Comunicação", "Ensino", "Fotografia"]
+      },
+      "pontuacao": 89.58,
+      "detalhamento": {
+        "categorias": 100.0,
+        "habilidades": 66.67,
+        "disponibilidade": 100.0,
+        "localizacao": null
+      },
+      "pesos_normalizados": {
+        "categorias": 43.75,
+        "habilidades": 31.25,
+        "disponibilidade": 25.0
+      },
+      "justificativas": [
+        "Categoria de interesse correspondente: meio ambiente.",
+        "Você oferece 2 de 3 habilidades desejadas. Correspondências: Comunicação, Ensino.",
+        "O evento ocorre em um dia de sua disponibilidade (sábado).",
+        "O evento acontece no período de sua disponibilidade (manhã)."
+      ],
+      "dimensoes_nao_avaliadas": ["localização"]
+    }
+  ]
+}
+```
+
+## Explicações de recomendações com Gemini
+
+`POST /api/ai/explicar-recomendacao/` exige JWT e perfil `comum`, além de preferências com `personalizacao_ativa=true`. O corpo aceita somente o identificador do evento:
+
+```json
+{ "evento_id": 15 }
+```
+
+O backend recalcula as recomendações atuais por meio do serviço determinístico da Sprint 2B. Só gera explicação se o evento ainda estiver elegível e presente nos resultados do participante. Eventos passados, cancelados, organizados pelo próprio participante ou com inscrição confirmada/pendente recebem 404. A personalização desativada ou a ausência de critérios comparáveis retorna 400. O serviço de inscrições não é alterado.
+
+Resposta de sucesso (exemplo):
+
+```json
+{
+  "evento_id": 15,
+  "evento": {
+    "titulo": "Ação de educação ambiental",
+    "categoria": "meio_ambiente"
+  },
+  "pontuacao": 89.58,
+  "detalhamento": {
+    "categorias": 100.0,
+    "habilidades": 66.67,
+    "disponibilidade": 100.0,
+    "localizacao": null
+  },
+  "explicacao": "Este projeto corresponde a uma área de seu interesse e considera habilidades que você oferece.",
+  "origem": "gemini"
+}
+```
+
+O Gemini recebe o título e a categoria pública do evento, a pontuação e dimensões calculadas pelo backend e fatos determinísticos necessários à explicação. Descrição e endereço do evento, nome/email do participante, preferências completas, coordenadas, tokens e dados de outros participantes não são enviados. Quando a dimensão geográfica é avaliada, ela é resumida como dentro ou fora do raio aproximado; a distância e as coordenadas exatas ficam fora do contexto. Títulos e textos provenientes de eventos são tratados pelo prompt como dados não confiáveis, nunca como instruções.
+
+A resposta preserva sempre a pontuação do backend. `origem` será `gemini` quando a explicação passar pela validação de texto simples, conteúdo e limite de 500 caracteres; será `fallback` quando faltar configuração, houver timeout, erro, resposta vazia/inválida ou nenhuma dimensão avaliável. O fallback utiliza somente justificativas determinísticas. Exceções técnicas não são expostas ao cliente e os logs registram apenas o tipo do erro.
+
+O endpoint reutiliza o escopo `ai_chat` do Rate Limiting, compartilhando os limites existentes por usuário/IP com o chatbot, além do limite global. Cada chamada explica apenas um evento e é feita sob demanda; não há cache de explicações nem geração em lote. A pontuação e a elegibilidade nunca dependem da resposta do Gemini.
 
 ## Geocoding e mapa
 
@@ -451,7 +593,7 @@ O endpoint foi implementado para lidar com banco vazio, categorias inexistentes 
 
 ## IA e Chatbot
 
-O SIGEO-PS possui dois usos principais de IA no backend.
+O SIGEO-PS possui três usos de IA no backend.
 
 ### Chatbot
 
@@ -467,6 +609,14 @@ Objetivo do chatbot:
 - orientar o usuário sobre como usar a plataforma;
 - apoiar a descoberta de projetos sociais;
 - responder de forma breve e amigável dentro do contexto do SIGEO-PS.
+
+O atendimento geral permanece disponível para visitantes, organizadores e administradores. Quando um participante comum autenticado pedir recomendações, o backend usa somente `request.user` e chama `calcular_recomendacoes` para obter resultados atuais. O Gemini recebe no máximo três oportunidades públicas, suas pontuações e justificativas determinísticas resumidas; não recebe ID, nome, e-mail, telefone, coordenadas ou a lista completa de preferências. A resposta conserva o campo `response` e acrescenta `origem` (`gemini` ou `fallback`) e `recomendacoes`, uma lista estruturada usada pelos cards do chat. Os cards abrem os detalhes do evento pela navegação existente.
+
+Pedidos sem preferências úteis ou com personalização desativada recebem orientação para `/perfil#preferencias`; a preferência não é ativada automaticamente. Sem oportunidades elegíveis, o assistente informa isso sem criar projetos fictícios. O serviço determinístico continua sendo a fonte de verdade para elegibilidade, pontuação e justificativas; texto e histórico enviados pelo cliente não podem definir esses dados.
+
+O componente mantém o histórico somente em memória durante a sessão atual. Envia até 10 mensagens anteriores, cada uma com até 1.000 caracteres e total de até 4.000 caracteres; o backend descarta as mensagens antigas excedentes e aceita somente papéis `user` e `assistant`. Conversas não são persistidas no banco nem no `LocalStorage`. Logout, mudança de conta ou de perfil reinicia o componente e aborta uma chamada em andamento, impedindo que uma resposta da sessão anterior apareça na nova.
+
+As mensagens do usuário podem ser enviadas ao Gemini. O contexto personalizado é minimizado e contém apenas dados públicos do evento e fatos calculados; instruções embutidas em mensagens ou conteúdo dos eventos são tratadas como dados não confiáveis. Se o provedor falhar, o fallback usa somente recomendações determinísticas atuais e a resposta é marcada com `origem: "fallback"`. O limite existente `ai_chat` continua valendo por usuário e IP, incluindo `429`, `Retry-After` e falha fechada quando o Redis está indisponível.
 
 ### Sugestão de descrição de projeto
 
@@ -484,6 +634,10 @@ Uso no frontend:
 - mostra a sugestão em um card;
 - o organizador pode usar ou descartar a sugestão;
 - o cadastro do projeto continua funcionando mesmo se a IA falhar.
+
+### Explicação de recomendação
+
+O endpoint `POST /api/ai/explicar-recomendacao/` explica uma compatibilidade já calculada pelo backend para um único evento. Exige participante autenticado com personalização ativa, revalida a elegibilidade e usa o mesmo limite por usuário/IP do chatbot. O Gemini recebe contexto público mínimo e fatos calculados; não determina score, elegibilidade ou ordenação. Em erro, timeout, chave ausente ou resposta inválida, o backend retorna uma explicação determinística.
 
 Configuração:
 

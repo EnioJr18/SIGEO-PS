@@ -1,6 +1,6 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from .views import RegisterView, PerfilView, UserProfileView
+from .views import RegisterView, PerfilView, UserPreferenceView, UserProfileView
 from sigeo_core.throttling import ScopedRateLimitMixin
 
 
@@ -20,4 +20,5 @@ urlpatterns = [
     
     # 👇 ATUALIZAMOS AQUI PARA A VIEW NOVA (A Mágica do DRF)
     path('perfil/', UserProfileView.as_view(), name='perfil'),
+    path('preferencias/', UserPreferenceView.as_view(), name='preferencias'),
 ]

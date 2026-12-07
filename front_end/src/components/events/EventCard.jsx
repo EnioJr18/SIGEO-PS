@@ -9,13 +9,15 @@ const gradientByIndex = [
 function formatEventDate(value) {
   if (!value) return 'Data a definir';
 
-  return new Date(value).toLocaleDateString('pt-BR', {
+  return new Date(value).toLocaleString('pt-BR', {
     day: '2-digit',
     month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 }
 
-export default function EventCard({ evento, onDetails, tone = 'emerald' }) {
+export default function EventCard({ evento, onDetails, tone = 'emerald', children }) {
   const gradient = gradientByIndex[evento.id % gradientByIndex.length];
   const colorClass = tone === 'blue'
     ? 'text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100'
@@ -26,7 +28,7 @@ export default function EventCard({ evento, onDetails, tone = 'emerald' }) {
   return (
     <article
       id={`evento-card-${evento.id}`}
-      className="bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-xl border border-slate-100 transition-all duration-300 group flex flex-col h-full hover:-translate-y-1"
+      className="bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-xl border border-slate-100 transition-all duration-300 group flex flex-col h-full hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <div className={`relative h-36 sm:h-40 p-4 flex items-start justify-between bg-gradient-to-br ${gradient}`}>
         <div className="rounded-2xl bg-white/15 border border-white/20 p-3 text-white shadow-sm">
@@ -71,6 +73,7 @@ export default function EventCard({ evento, onDetails, tone = 'emerald' }) {
           >
             Ver detalhes
           </button>
+          {children}
         </div>
       </div>
     </article>

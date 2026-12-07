@@ -230,10 +230,11 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = [
      "https://sigeo-ps.vercel.app",  
      "http://localhost:5173",
+     "http://localhost:5174",
  ]
 
-# Permite que o front-end envie cookies ou tokens de autenticação
-CORS_ALLOW_CREDENTIALS = True
+# A autenticação usa JWT no cabeçalho Authorization; não há cookies cross-origin.
+CORS_ALLOW_CREDENTIALS = False
 
 
 # Configuração do GeoDjango para a nuvem (Railway/Deploy)

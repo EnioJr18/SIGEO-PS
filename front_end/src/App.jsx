@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Home as HomeIcon, Menu, Sparkles, UserRound, X } from "lucide-react";
 import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
 
@@ -10,6 +10,7 @@ import {
   loginUser,
   registerUser,
   getProfile,
+  getEvento,
   cancelarInscricao,
   getMinhasInscricoes,
 } from "./api";
@@ -26,10 +27,19 @@ import ListaInscritos from './pages/ListaInscritos';
 import PainelParticipante from './pages/PainelParticipante';
 import Perfil from './pages/Perfil';
 import Chatbot from './Chatbot';
+import { buildChatSessionKey } from './chatHistory';
 import ProtectedRoute from './components/auth/ProtectedRoute.jsx';
 
 const ORGANIZER_ROLES = ['organizador', 'admin'];
 const PARTICIPANT_ROLES = ['comum'];
+
+function hasStoredAuthToken() {
+  return Boolean(
+    localStorage.getItem("accessToken")
+    || localStorage.getItem("access")
+    || localStorage.getItem("token")
+  );
+}
 
 export default function App() {
   const navigate = useNavigate(); 
@@ -49,14 +59,15 @@ export default function App() {
   // ESTADOS DE AUTENTICAÇÃO E USUÁRIO
   // ==========================================
   const [authStatus, setAuthStatus] = useState(() => (
-    localStorage.getItem("accessToken") || localStorage.getItem("token")
-      ? "checking"
-      : "anonymous"
+    hasStoredAuthToken() ? "checking" : "anonymous"
   ));
   const isAuthenticated = authStatus === "authenticated";
   const [userName, setUserName] = useState(localStorage.getItem("userName") || "");
+  const [userId, setUserId] = useState(null);
   const [userRole, setUserRole] = useState("");
   const [minhasInscricoes, setMinhasInscricoes] = useState([]);
+  const [recommendationsVersion, setRecommendationsVersion] = useState(0);
+  const sessionValidationId = useRef(0);
 
   // Estados de erro/sucesso dos formulários
   const [loginError, setLoginError] = useState("");
@@ -71,18 +82,21 @@ export default function App() {
   const displayedToastMessage = location.state?.accessDenied
     ? "Seu perfil não tem acesso a esta página."
     : toastMessage;
+  const chatSessionKey = buildChatSessionKey({ authStatus, userId, userRole });
 
   useEffect(() => {
     let active = true;
-    const hasToken = localStorage.getItem("accessToken") || localStorage.getItem("token");
+    const hasToken = hasStoredAuthToken();
 
     if (!hasToken) {
       return () => { active = false; };
     }
 
+    const validationId = ++sessionValidationId.current;
     getProfile()
       .then((profileInfo) => {
-        if (!active) return;
+        if (!active || validationId !== sessionValidationId.current) return;
+        setUserId(profileInfo.id ?? null);
         setUserName(profileInfo.username || profileInfo.first_name || "Usuário");
         setUserRole(profileInfo.role || "");
         localStorage.setItem("userName", profileInfo.username || profileInfo.first_name || "Usuário");
@@ -90,12 +104,16 @@ export default function App() {
         setAuthStatus("authenticated");
       })
       .catch(() => {
-        if (!active) return;
+        if (!active || validationId !== sessionValidationId.current) return;
         localStorage.removeItem("accessToken");
         localStorage.removeItem("access");
         localStorage.removeItem("token");
         localStorage.removeItem("userRole");
+        localStorage.removeItem("userName");
+        setUserId(null);
         setUserRole("");
+        setUserName("");
+        setMinhasInscricoes([]);
         setAuthStatus("anonymous");
       });
 
@@ -122,6 +140,16 @@ export default function App() {
     }
   }, []);
 
+  const openChatRecommendation = useCallback(async (eventId) => {
+    try {
+      const event = await getEvento(eventId);
+      setEventoSelecionado(event);
+      navigate("/");
+    } catch {
+      setToastMessage("Esta oportunidade não está mais disponível.");
+    }
+  }, [navigate]);
+
   // ==========================================
   // EFEITOS (CARREGAMENTO INICIAL)
   // ==========================================
@@ -138,20 +166,58 @@ export default function App() {
   }, [isAuthenticated, userRole]);
 
   useEffect(() => {
+    let active = true;
     const syncUserFromStorage = () => {
-      setUserName(localStorage.getItem("userName") || "");
-      if (!(localStorage.getItem("accessToken") || localStorage.getItem("token"))) {
+      const validationId = ++sessionValidationId.current;
+      const hasToken = hasStoredAuthToken();
+      setRecommendationsVersion((version) => version + 1);
+      setMinhasInscricoes([]);
+      if (!hasToken) {
+        setUserId(null);
         setUserRole("");
+        setUserName("");
         setAuthStatus("anonymous");
+        return;
       }
+
+      setAuthStatus("checking");
+      setUserId(null);
+      setUserRole("");
+      getProfile()
+        .then((profileInfo) => {
+          if (!active || validationId !== sessionValidationId.current) return;
+          const profileName = profileInfo.username || profileInfo.first_name || "Usuário";
+          setUserId(profileInfo.id ?? null);
+          setUserName(profileName);
+          setUserRole(profileInfo.role || "");
+          localStorage.setItem("userName", profileName);
+          localStorage.setItem("userRole", profileInfo.role || "");
+          setAuthStatus("authenticated");
+        })
+        .catch(() => {
+          if (!active || validationId !== sessionValidationId.current) return;
+          ["accessToken", "access", "token", "refreshToken", "userName", "userRole"].forEach((key) => localStorage.removeItem(key));
+          setUserId(null);
+          setUserName("");
+          setUserRole("");
+          setAuthStatus("anonymous");
+        });
+    };
+    const syncUserNameFromProfile = () => {
+      if (!hasStoredAuthToken()) {
+        syncUserFromStorage();
+        return;
+      }
+      setUserName(localStorage.getItem("userName") || "");
     };
 
     window.addEventListener("storage", syncUserFromStorage);
-    window.addEventListener("sigeo:profile-updated", syncUserFromStorage);
+    window.addEventListener("sigeo:profile-updated", syncUserNameFromProfile);
 
     return () => {
+      active = false;
       window.removeEventListener("storage", syncUserFromStorage);
-      window.removeEventListener("sigeo:profile-updated", syncUserFromStorage);
+      window.removeEventListener("sigeo:profile-updated", syncUserNameFromProfile);
     };
   }, []);
 
@@ -201,26 +267,39 @@ export default function App() {
       setTimeout(() => navigate("/login"), 1500);
       return;
     }
+    const validationId = sessionValidationId.current;
+    let actionSucceeded = false;
     try {
       const inscricaoAtual = minhasInscricoes.find(
         (inscricao) => String(inscricao.evento) === String(eventoId)
       );
       if (inscricaoAtual && inscricaoAtual.status !== "cancelada") {
         await cancelarInscricao(eventoId);
+        if (validationId !== sessionValidationId.current) return;
+        actionSucceeded = true;
+        setRecommendationsVersion((version) => version + 1);
         setToastMessage("Inscrição cancelada com sucesso.");
       } else {
         const resultado = await inscreverEvento(eventoId);
+        if (validationId !== sessionValidationId.current) return;
+        actionSucceeded = true;
+        setRecommendationsVersion((version) => version + 1);
         setToastMessage(
           resultado?.status === "pendente"
             ? "Você entrou na lista de espera."
             : "Inscrição confirmada com sucesso! 🎉"
         );
       }
+      if (validationId !== sessionValidationId.current) return;
       const atualizadas = await getMinhasInscricoes();
+      if (validationId !== sessionValidationId.current) return;
       setMinhasInscricoes(Array.isArray(atualizadas) ? atualizadas : []);
       await refreshEventos();
     } catch (error) {
-      setToastMessage(error.message || "Erro ao processar sua solicitação.");
+      if (validationId !== sessionValidationId.current) return;
+      setToastMessage(actionSucceeded
+        ? "A ação foi concluída, mas não foi possível atualizar todos os dados."
+        : error.message || "Erro ao processar sua solicitação.");
     }
   };
 
@@ -229,26 +308,34 @@ export default function App() {
   // ==========================================
   const handleLogout = (event) => {
     if (event) event.preventDefault();
+    sessionValidationId.current += 1;
     ["accessToken", "access", "token", "refreshToken", "userName", "userRole"].forEach((key) => localStorage.removeItem(key));
     setAuthStatus("anonymous");
+    setUserId(null);
     setUserRole("");
     setUserName("");
     setMinhasInscricoes([]);
+    setRecommendationsVersion((version) => version + 1);
     navigate("/"); 
   };
 
   const handleLogin = async ({ identifier, password }) => {
     setLoginError("");
     setLoginSuccess("");
+    const validationId = ++sessionValidationId.current;
     try {
       const data = await loginUser({ username: identifier.trim(), password });
       if (!data?.access) throw new Error("O login não retornou um token de acesso válido.");
       localStorage.setItem("accessToken", data.access);
       if (data?.refresh) localStorage.setItem("refreshToken", data.refresh);
       setAuthStatus("checking");
+      setUserId(null);
+      setRecommendationsVersion((version) => version + 1);
 
       const profileInfo = await getProfile();
+      if (validationId !== sessionValidationId.current) return;
       const profileName = profileInfo.username || profileInfo.first_name || identifier;
+      setUserId(profileInfo.id ?? null);
       localStorage.setItem("userName", profileName);
       localStorage.setItem("userRole", profileInfo.role || "");
       setUserName(profileName);
@@ -258,10 +345,13 @@ export default function App() {
       setLoginSuccess("Entrada realizada com sucesso. Redirecionando...");
       setTimeout(() => navigate("/"), 800);
     } catch (error) {
+      if (validationId !== sessionValidationId.current) return;
       ["accessToken", "access", "token", "refreshToken", "userRole"].forEach((key) => localStorage.removeItem(key));
       setAuthStatus("anonymous");
+      setUserId(null);
       setUserRole("");
       setMinhasInscricoes([]);
+      setRecommendationsVersion((version) => version + 1);
       setLoginError(error.message || "Não foi possível entrar. Confira seus dados.");
     }
   };
@@ -375,7 +465,7 @@ export default function App() {
       <main className="flex-grow">
         <Routes>
           <Route path="/" element={<Home eventos={eventos} isLoading={isLoadingEventos} searchValue={searchValue} setSearchValue={setSearchValue} handleSearch={handleSearch} handleParticipar={handleParticipar} minhasInscricoes={minhasInscricoes} canParticipate={canParticipate} setToastMessage={setToastMessage} eventoSelecionado={eventoSelecionado} setEventoSelecionado={setEventoSelecionado} handleCategoryFilter={handleCategoryFilter} canManageEvents={canManageEvents} />} />
-          <Route path="/projetos" element={<Projetos eventos={eventos} isLoading={isLoadingEventos} handleParticipar={handleParticipar} minhasInscricoes={minhasInscricoes} canParticipate={canParticipate} />} />
+          <Route path="/projetos" element={<Projetos eventos={eventos} isLoading={isLoadingEventos} handleParticipar={handleParticipar} minhasInscricoes={minhasInscricoes} canParticipate={canParticipate} authStatus={authStatus} userRole={userRole} recommendationsVersion={recommendationsVersion} />} />
           <Route path="/dashboard" element={<ProtectedRoute authStatus={authStatus} userRole={userRole} allowedRoles={ORGANIZER_ROLES}><DashboardImpacto /></ProtectedRoute>} />
           
           {/* Rotas de Organização e Participação */}
@@ -392,7 +482,11 @@ export default function App() {
           <Route path="/cadastro" element={<Cadastro onSubmit={handleRegister} registerError={registerError} registerSuccess={registerSuccess} />} />
         </Routes>
 
-        <Chatbot />
+        <Chatbot
+          key={chatSessionKey}
+          sessionKey={chatSessionKey}
+          onOpenEvent={openChatRecommendation}
+        />
 
         {displayedToastMessage && (
           <div className="fixed bottom-10 left-1/2 transform -translate-x-1/2 z-[200]">

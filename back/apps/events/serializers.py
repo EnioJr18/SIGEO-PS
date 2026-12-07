@@ -4,6 +4,7 @@ from rest_framework import serializers
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
 from .services import inscrever_participante
 from .geocoding import search_nominatim
+from sigeo_core.normalization import normalize_string_list
 
 
 def geocode_endereco(endereco):
@@ -31,6 +32,30 @@ def geocode_endereco(endereco):
     endereco_normalizado = first_result.get('display_name') or endereco.strip()
     return endereco_normalizado, Point(longitude, latitude, srid=4326)
 
+
+class RecommendedEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EventoSocial
+        fields = [
+            "id",
+            "titulo",
+            "descricao",
+            "categoria",
+            "data_hora",
+            "endereco_texto",
+            "vagas",
+            "habilidades_desejadas",
+        ]
+
+
+class RecommendationResultSerializer(serializers.Serializer):
+    evento = RecommendedEventSerializer(read_only=True)
+    pontuacao = serializers.FloatField(allow_null=True)
+    detalhamento = serializers.DictField()
+    pesos_normalizados = serializers.DictField()
+    justificativas = serializers.ListField(child=serializers.CharField())
+    dimensoes_nao_avaliadas = serializers.ListField(child=serializers.CharField())
+
 class EventoSocialSerializer(serializers.ModelSerializer):
     endereco = serializers.CharField(required=False, allow_blank=True)
     link_comprovacao = serializers.URLField(required=False, allow_blank=True, allow_null=True)
@@ -38,6 +63,12 @@ class EventoSocialSerializer(serializers.ModelSerializer):
     longitude = serializers.FloatField(write_only=True, required=False)
     organizador = serializers.PrimaryKeyRelatedField(read_only=True)
     inscritos = serializers.SerializerMethodField()
+    habilidades_desejadas = serializers.ListField(
+        child=serializers.CharField(max_length=80),
+        required=False,
+        allow_empty=True,
+        max_length=20,
+    )
 
     class Meta:
         model = EventoSocial
@@ -53,6 +84,7 @@ class EventoSocialSerializer(serializers.ModelSerializer):
             'localizacao',
             'endereco_texto',
             'link_comprovacao',
+            'habilidades_desejadas',
             'criado_em',
             'organizador',
             'latitude',
@@ -81,6 +113,12 @@ class EventoSocialSerializer(serializers.ModelSerializer):
             })
 
         return super().create(validated_data)
+
+    def validate_habilidades_desejadas(self, value):
+        try:
+            return normalize_string_list(value, max_items=20, max_length=80)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     @transaction.atomic
     def update(self, instance, validated_data):

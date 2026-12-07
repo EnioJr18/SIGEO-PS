@@ -4,7 +4,11 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
-from .serializers import ChatMessageSerializer, EventDescriptionSuggestionSerializer
+from .serializers import (
+    ChatMessageSerializer,
+    EventDescriptionSuggestionSerializer,
+    RecommendationExplanationRequestSerializer,
+)
 from .services import (
     AIConfigurationError,
     AIEmptyResponseError,
@@ -12,8 +16,12 @@ from .services import (
     AIProviderUnavailableError,
     get_ai_response,
     get_event_description_suggestion,
+    get_recommendation_explanation,
+    build_chat_recommendations,
+    is_recommendation_request,
 )
-from apps.users.permissions import IsOrganizerOrAdmin
+from apps.users.permissions import IsCommonParticipant, IsOrganizerOrAdmin
+from apps.events.recommendations import calcular_recomendacoes
 from sigeo_core.throttling import ScopedRateLimitMixin
 
 logger = logging.getLogger(__name__)
@@ -27,11 +35,41 @@ class ChatBotView(ScopedRateLimitMixin, APIView):
         
         if serializer.is_valid():
             user_message = serializer.validated_data['message']
-            
-            # Chama o nosso arquivo services.py
-            bot_response = get_ai_response(user_message)
-            
-            return Response({'response': bot_response}, status=status.HTTP_200_OK)
+            history = serializer.validated_data.get("history", [])
+            recommendation_context = None
+            recommendations = []
+
+            if is_recommendation_request(user_message, history):
+                if request.user.is_authenticated and request.user.role == "comum":
+                    recommendation_data = calcular_recomendacoes(request.user)
+                    recommendations = build_chat_recommendations(recommendation_data)
+                    recommendation_context = {
+                        "estado": recommendation_data["estado"],
+                        "personalizacao_ativa": recommendation_data["personalizacao_ativa"],
+                        "recomendacoes": recommendations,
+                    }
+                else:
+                    recommendation_context = {
+                        "estado": "autenticacao_necessaria",
+                        "personalizacao_ativa": False,
+                        "recomendacoes": [],
+                    }
+
+            bot_result = get_ai_response(
+                user_message,
+                history=history,
+                recommendation_context=recommendation_context,
+            )
+            if isinstance(bot_result, str):
+                bot_result = {"response": bot_result, "origem": "fallback"}
+            return Response(
+                {
+                    "response": bot_result["response"],
+                    "origem": bot_result["origem"],
+                    "recomendacoes": recommendations,
+                },
+                status=status.HTTP_200_OK,
+            )
             
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -131,3 +169,66 @@ class EventDescriptionSuggestionView(ScopedRateLimitMixin, APIView):
             response_data['fonte'] = 'fallback'
 
         return Response(response_data, status=status.HTTP_200_OK)
+
+
+class RecommendationExplanationView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "ai_chat"
+    rate_limit_methods = {"POST"}
+
+    def post(self, request):
+        serializer = RecommendationExplanationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        recommendation_data = calcular_recomendacoes(request.user)
+        if recommendation_data["estado"] in {
+            "sem_preferencias",
+            "personalizacao_desativada",
+        }:
+            return Response(
+                {"detail": "Ative a personalização nas suas preferências para solicitar explicações."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if recommendation_data["estado"] == "criterios_insuficientes":
+            return Response(
+                {"detail": "Cadastre critérios comparáveis antes de solicitar uma explicação."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        event_id = serializer.validated_data["evento_id"]
+        result = next(
+            (
+                item
+                for item in recommendation_data["resultados"]
+                if item["evento"].pk == event_id
+            ),
+            None,
+        )
+        if result is None:
+            return Response(
+                {"detail": "Evento não encontrado entre as recomendações elegíveis."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        event = result["evento"]
+        explanation = get_recommendation_explanation(
+            event_data={
+                "titulo": event.titulo,
+                "categoria": event.get_categoria_display(),
+            },
+            recommendation=result,
+        )
+        return Response(
+            {
+                "evento_id": event.pk,
+                "evento": {
+                    "titulo": event.titulo,
+                    "categoria": event.categoria,
+                },
+                "pontuacao": result["pontuacao"],
+                "detalhamento": result["detalhamento"],
+                "explicacao": explanation["explicacao"],
+                "origem": explanation["origem"],
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -28,8 +28,17 @@ async function request(path, options = {}) {
   });
 
   if (!response.ok) {
-    const details = await readErrorDetails(response)
-    throw new Error(normalizeErrorMessage(details, response))
+    const details = await readErrorDetails(response);
+    const error = new Error(normalizeErrorMessage(details.message, response));
+    error.status = response.status;
+    error.retryAfter = response.headers.get('Retry-After');
+    error.data = details.data;
+    error.response = {
+      status: response.status,
+      data: details.data,
+      headers: { 'Retry-After': error.retryAfter },
+    };
+    throw error;
   }
 
   if (response.status === 204) {
@@ -80,7 +89,7 @@ function formatHttpError(response) {
 
 async function readErrorDetails(response) {
   if (response.status === 429 || response.status === 503) {
-    return formatHttpError(response);
+    return { message: formatHttpError(response), data: null };
   }
 
   const contentType = response.headers.get('content-type') || ''
@@ -90,23 +99,24 @@ async function readErrorDetails(response) {
       const data = await response.json()
       const formatted = formatApiError(data)
       if (formatted) {
-        return formatted
+        return { message: formatted, data }
       }
     } catch {
-      return formatHttpError(response)
+      return { message: formatHttpError(response), data: null }
     }
+    return { message: formatHttpError(response), data: null };
   }
 
   try {
     const text = await response.text()
     if (text.trim()) {
-      return text.trim()
+      return { message: text.trim(), data: null }
     }
   } catch {
-    return formatHttpError(response)
+    return { message: formatHttpError(response), data: null }
   }
 
-  return formatHttpError(response)
+  return { message: formatHttpError(response), data: null };
 }
 
 function normalizeErrorMessage(message, response) {
@@ -200,10 +210,23 @@ export async function getMinhasInscricoes() {
   return request('/eventos/minhas-inscricoes/');
 }
 
-export async function sendChatMessage(message) {
+export async function getRecommendedEvents({ signal } = {}) {
+  return request('/eventos/recomendados/', { signal, cache: 'no-store' });
+}
+
+export async function getRecommendationExplanation(eventoId, { signal } = {}) {
+  return request('/ai/explicar-recomendacao/', {
+    method: 'POST',
+    body: JSON.stringify({ evento_id: eventoId }),
+    signal,
+  });
+}
+
+export async function sendChatMessage(message, { history = [], signal } = {}) {
   return request('/ai/chat/', {
     method: 'POST',
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, history }),
+    signal,
   });
 }
 
@@ -279,3 +302,18 @@ export const deletePerfil = async () => {
 
   return true;
 };
+
+export async function getPreferencias() {
+  return request('/users/preferencias/');
+}
+
+export async function updatePreferencias(preferencias) {
+  return request('/users/preferencias/', {
+    method: 'PATCH',
+    body: JSON.stringify(preferencias),
+  });
+}
+
+export async function deletePreferencias() {
+  return request('/users/preferencias/', { method: 'DELETE' });
+}

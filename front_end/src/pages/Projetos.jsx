@@ -6,6 +6,7 @@ import Button from '../components/ui/Button.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import RecomendacoesParticipante from '../components/recommendations/RecomendacoesParticipante.jsx';
 import { getLinkComprovacao } from '../utils/eventos.js';
 
 const categoryOptions = [
@@ -20,7 +21,7 @@ const categoryOptions = [
   { value: 'outro', label: 'Outros' },
 ];
 
-export default function Projetos({ eventos, handleParticipar, minhasInscricoes = [], canParticipate = false, isLoading = false }) {
+export default function Projetos({ eventos, handleParticipar, minhasInscricoes = [], canParticipate = false, isLoading = false, authStatus, userRole, recommendationsVersion }) {
   // Estado local para controlar o Modal nesta página
   const [eventoSelecionado, setEventoSelecionado] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -70,6 +71,16 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
           </p>
         </div>
 
+        {authStatus === 'authenticated' && userRole === 'comum' && (
+          <RecomendacoesParticipante
+            authStatus={authStatus}
+            userRole={userRole}
+            refreshVersion={recommendationsVersion}
+            onDetails={setEventoSelecionado}
+          />
+        )}
+
+        <div id="eventos" className="scroll-mt-24">
         <div className="bg-white border border-slate-200 rounded-3xl shadow-sm p-4 md:p-5 mb-8">
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem_auto] gap-3">
             <Input
@@ -166,6 +177,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
             </Link>
           </div>
         )}
+        </div>
       </div>
 
       {/* ========================================= */}

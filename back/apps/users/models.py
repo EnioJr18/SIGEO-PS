@@ -1,5 +1,9 @@
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.contrib.gis.db import models
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
+from sigeo_core.domain_choices import AVAILABLE_PERIOD_CHOICES, EVENT_CATEGORY_CHOICES, WEEKDAY_CHOICES
+from sigeo_core.normalization import normalize_string_list
 
 class CustomUser(AbstractUser):
     # Opções de perfis no sistema
@@ -15,3 +19,74 @@ class CustomUser(AbstractUser):
         choices=ROLE_CHOICES, 
         default='comum'
     )
+
+
+class UserPreference(models.Model):
+    MAX_RADIUS_KM = 500
+    MAX_SKILLS = 20
+    MAX_SKILL_LENGTH = 80
+
+    user = models.OneToOneField(
+        CustomUser,
+        on_delete=models.CASCADE,
+        related_name="preferencias",
+    )
+    categorias_interesse = models.JSONField(default=list, blank=True)
+    habilidades = models.JSONField(default=list, blank=True)
+    dias_disponiveis = models.JSONField(default=list, blank=True)
+    periodos_disponiveis = models.JSONField(default=list, blank=True)
+    regiao_interesse = models.CharField(max_length=120, blank=True)
+    localizacao_referencia = models.PointField(srid=4326, null=True, blank=True)
+    raio_km = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_RADIUS_KM)],
+    )
+    personalizacao_ativa = models.BooleanField(default=False)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    def clean(self):
+        errors = {}
+        category_values = {value for value, _label in EVENT_CATEGORY_CHOICES}
+        weekdays = {value for value, _label in WEEKDAY_CHOICES}
+        periods = {value for value, _label in AVAILABLE_PERIOD_CHOICES}
+
+        for field, allowed in (
+            ("categorias_interesse", category_values),
+            ("dias_disponiveis", weekdays),
+            ("periodos_disponiveis", periods),
+        ):
+            value = getattr(self, field)
+            if not isinstance(value, list) or any(
+                not isinstance(item, str) or item not in allowed for item in value
+            ):
+                errors[field] = "A lista contém valores inválidos."
+            else:
+                setattr(self, field, list(dict.fromkeys(value)))
+
+        try:
+            self.habilidades = normalize_string_list(
+                self.habilidades,
+                max_items=self.MAX_SKILLS,
+                max_length=self.MAX_SKILL_LENGTH,
+            )
+        except ValueError as exc:
+            errors["habilidades"] = str(exc)
+
+        if self.raio_km is not None and not 1 <= self.raio_km <= self.MAX_RADIUS_KM:
+            errors["raio_km"] = f"O raio deve estar entre 1 e {self.MAX_RADIUS_KM} km."
+        if self.raio_km is not None and self.localizacao_referencia is None:
+            errors["raio_km"] = "Informe uma localização aproximada para definir o raio."
+        if self.localizacao_referencia and self.localizacao_referencia.srid != 4326:
+            errors["localizacao_referencia"] = "A localização deve usar SRID 4326."
+        elif self.localizacao_referencia and not (
+            -90 <= self.localizacao_referencia.y <= 90
+            and -180 <= self.localizacao_referencia.x <= 180
+        ):
+            errors["localizacao_referencia"] = "As coordenadas estão fora dos limites geográficos."
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"Preferências de {self.user.username}"
