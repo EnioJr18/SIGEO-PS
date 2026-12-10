@@ -130,7 +130,7 @@ class InscricaoRegrasAPITests(APITestCase):
         self.assertEqual(confirmada.data_inscricao, data_original)
         self.assertEqual(mais_antiga.status, "confirmada")
         self.assertEqual(mais_nova.status, "pendente")
-        self.assertEqual(response.data["promovida"]["id"], mais_antiga.pk)
+        self.assertEqual(response.data["promovida"], {"status": "confirmada"})
 
     def test_cancelamento_pendente_nao_promove_outro_participante(self):
         confirmada = Inscricao.objects.create(

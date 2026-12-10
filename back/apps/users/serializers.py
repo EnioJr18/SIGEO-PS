@@ -3,6 +3,7 @@ import math
 from rest_framework import serializers
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.contrib.auth.password_validation import validate_password
 from .models import CustomUser, UserPreference
 from sigeo_core.domain_choices import AVAILABLE_PERIOD_CHOICES, EVENT_CATEGORY_CHOICES, WEEKDAY_CHOICES
 from sigeo_core.normalization import normalize_string_list
@@ -26,6 +27,18 @@ class RegisterSerializer(serializers.ModelSerializer):
                 'O perfil administrador só pode ser concedido por um mecanismo administrativo.'
             )
         return value
+
+    def validate(self, attrs):
+        user = CustomUser(
+            username=attrs.get('username', ''),
+            email=attrs.get('email', ''),
+            first_name=attrs.get('first_name', ''),
+        )
+        try:
+            validate_password(attrs['password'], user=user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({'password': list(exc.messages)}) from exc
+        return attrs
 
     def create(self, validated_data):
         user = CustomUser.objects.create_user(

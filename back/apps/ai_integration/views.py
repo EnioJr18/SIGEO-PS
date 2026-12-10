@@ -94,9 +94,8 @@ class EventDescriptionSuggestionView(ScopedRateLimitMixin, APIView):
             suggestion_result = get_event_description_suggestion(serializer.validated_data)
         except AIConfigurationError as exc:
             logger.warning(
-                "IA indisponível na etapa configuracao: %s: %s",
+                "IA indisponível; operacao=descricao categoria=configuracao tipo=%s",
                 type(exc).__name__,
-                exc,
             )
             return Response(
                 {
@@ -109,9 +108,8 @@ class EventDescriptionSuggestionView(ScopedRateLimitMixin, APIView):
             )
         except AIEmptyResponseError as exc:
             logger.warning(
-                "IA indisponível na etapa resposta: %s: %s",
+                "IA indisponível; operacao=descricao categoria=resposta tipo=%s",
                 type(exc).__name__,
-                exc,
             )
             return Response(
                 {
@@ -123,10 +121,9 @@ class EventDescriptionSuggestionView(ScopedRateLimitMixin, APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         except AIProviderUnavailableError as exc:
-            logger.exception(
-                "IA indisponível na etapa provedor_gemini: %s: %s",
+            logger.warning(
+                "IA indisponível; operacao=descricao categoria=provedor_gemini tipo=%s",
                 type(exc).__name__,
-                exc,
             )
             return Response(
                 {
@@ -138,20 +135,18 @@ class EventDescriptionSuggestionView(ScopedRateLimitMixin, APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         except AIExternalServiceError as exc:
-            logger.exception(
-                "Erro ao gerar sugestão de descrição com IA na etapa chamada_gemini: %s: %s",
+            logger.warning(
+                "Erro na IA; operacao=descricao categoria=chamada_gemini tipo=%s",
                 type(exc).__name__,
-                exc,
             )
             return Response(
                 {'detail': 'Não foi possível gerar a sugestão agora. Tente novamente em instantes.'},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         except Exception as exc:
-            logger.exception(
-                "Erro inesperado ao gerar sugestão de descrição com IA na etapa endpoint: %s: %s",
+            logger.warning(
+                "Erro na IA; operacao=descricao categoria=endpoint tipo=%s",
                 type(exc).__name__,
-                exc,
             )
             return Response(
                 {

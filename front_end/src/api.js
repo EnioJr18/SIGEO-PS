@@ -1,18 +1,15 @@
 export const API_BASE = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
+  import.meta.env.VITE_API_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:8000/api' : '')
 ).replace(/\/$/, '');
-
-function getAuthToken() {
-  return (
-    localStorage.getItem('accessToken') ||
-    localStorage.getItem('access') ||
-    localStorage.getItem('token') ||
-    ''
-  );
-}
+import { clearSession, isCurrentSession, readSession, refreshAccess, revokeAndClearSession } from './authSession.js';
 
 async function request(path, options = {}) {
-  const token = getAuthToken();
+  const authPath = ['/users/login/', '/users/register/', '/users/token/refresh/', '/users/logout/'].includes(path);
+  const session = readSession();
+  let token = authPath ? '' : session.access;
+  if (!authPath && !token && session.refresh) {
+    token = await refreshAccess(session, API_BASE);
+  }
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
@@ -22,10 +19,21 @@ async function request(path, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  const send = (requestHeaders) => fetch(`${API_BASE}${path}`, {
     ...options,
-    headers,
+    headers: requestHeaders,
   });
+  let response = await send(headers);
+  if (token && !isCurrentSession(session)) throw new Error('A sessão foi encerrada.');
+  if (response.status === 401 && token && session.refresh && !authPath) {
+    const refreshedAccess = await refreshAccess(session, API_BASE);
+    if (!isCurrentSession(session)) throw new Error('A sessão foi encerrada.');
+    response = await send({ ...headers, Authorization: `Bearer ${refreshedAccess}` });
+    if (!isCurrentSession(session)) throw new Error('A sessão foi encerrada.');
+    if (response.status === 401) clearSession(session.id);
+  } else if (response.status === 401 && token && !session.refresh && !authPath) {
+    clearSession(session.id);
+  }
 
   if (!response.ok) {
     const details = await readErrorDetails(response);
@@ -187,6 +195,10 @@ export async function loginUser(payload) {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export async function logoutUser() {
+  return revokeAndClearSession(API_BASE);
 }
 
 export async function getProfile() {

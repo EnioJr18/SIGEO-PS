@@ -13,7 +13,9 @@ import {
   getEvento,
   cancelarInscricao,
   getMinhasInscricoes,
+  logoutUser,
 } from "./api";
+import { clearSession, readSession, saveLoginSession } from './authSession.js';
 
 // Importando as Páginas
 import Home from "./pages/Home.jsx";
@@ -34,11 +36,18 @@ const ORGANIZER_ROLES = ['organizador', 'admin'];
 const PARTICIPANT_ROLES = ['comum'];
 
 function hasStoredAuthToken() {
-  return Boolean(
-    localStorage.getItem("accessToken")
-    || localStorage.getItem("access")
-    || localStorage.getItem("token")
-  );
+  const session = readSession();
+  return Boolean(session.access || session.refresh);
+}
+
+function retrySessionValidation(error, isActive) {
+  const retryAfter = Number(error?.retryAfter);
+  const delay = Number.isFinite(retryAfter) && retryAfter > 0
+    ? Math.max(30000, retryAfter * 1000)
+    : 30000;
+  window.setTimeout(() => {
+    if (isActive()) window.dispatchEvent(new Event('sigeo:session-recheck'));
+  }, delay);
 }
 
 export default function App() {
@@ -103,18 +112,20 @@ export default function App() {
         localStorage.setItem("userRole", profileInfo.role || "");
         setAuthStatus("authenticated");
       })
-      .catch(() => {
+      .catch((error) => {
         if (!active || validationId !== sessionValidationId.current) return;
-        localStorage.removeItem("accessToken");
-        localStorage.removeItem("access");
-        localStorage.removeItem("token");
-        localStorage.removeItem("userRole");
-        localStorage.removeItem("userName");
+        if (error.status === 401 || error.status === 403) clearSession(readSession().id);
         setUserId(null);
         setUserRole("");
         setUserName("");
         setMinhasInscricoes([]);
-        setAuthStatus("anonymous");
+        if (error.status === 401 || error.status === 403) {
+          setAuthStatus("anonymous");
+        } else {
+          setAuthStatus("checking");
+          setToastMessage('Não foi possível validar sua sessão agora. Tentaremos novamente.');
+          retrySessionValidation(error, () => active && validationId === sessionValidationId.current);
+        }
       });
 
     return () => { active = false; };
@@ -194,13 +205,19 @@ export default function App() {
           localStorage.setItem("userRole", profileInfo.role || "");
           setAuthStatus("authenticated");
         })
-        .catch(() => {
+        .catch((error) => {
           if (!active || validationId !== sessionValidationId.current) return;
-          ["accessToken", "access", "token", "refreshToken", "userName", "userRole"].forEach((key) => localStorage.removeItem(key));
+          if (error.status === 401 || error.status === 403) clearSession(readSession().id);
           setUserId(null);
           setUserName("");
           setUserRole("");
-          setAuthStatus("anonymous");
+          if (error.status === 401 || error.status === 403) {
+            setAuthStatus("anonymous");
+          } else {
+            setAuthStatus("checking");
+            setToastMessage('Não foi possível validar sua sessão agora. Tentaremos novamente.');
+            retrySessionValidation(error, () => active && validationId === sessionValidationId.current);
+          }
         });
     };
     const syncUserNameFromProfile = () => {
@@ -211,12 +228,19 @@ export default function App() {
       setUserName(localStorage.getItem("userName") || "");
     };
 
-    window.addEventListener("storage", syncUserFromStorage);
+    const onStorage = (event) => {
+      if (event.key === 'sigeoSessionId' || event.key === null) syncUserFromStorage();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener('sigeo:session-changed', syncUserFromStorage);
+    window.addEventListener('sigeo:session-recheck', syncUserFromStorage);
     window.addEventListener("sigeo:profile-updated", syncUserNameFromProfile);
 
     return () => {
       active = false;
-      window.removeEventListener("storage", syncUserFromStorage);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener('sigeo:session-changed', syncUserFromStorage);
+      window.removeEventListener('sigeo:session-recheck', syncUserFromStorage);
       window.removeEventListener("sigeo:profile-updated", syncUserNameFromProfile);
     };
   }, []);
@@ -306,28 +330,33 @@ export default function App() {
   // ==========================================
   // AUTENTICAÇÃO (LOGIN, REGISTRO E LOGOUT)
   // ==========================================
-  const handleLogout = (event) => {
+  const handleLogout = async (event) => {
     if (event) event.preventDefault();
-    sessionValidationId.current += 1;
-    ["accessToken", "access", "token", "refreshToken", "userName", "userRole"].forEach((key) => localStorage.removeItem(key));
+    const validationId = ++sessionValidationId.current;
     setAuthStatus("anonymous");
     setUserId(null);
     setUserRole("");
     setUserName("");
     setMinhasInscricoes([]);
     setRecommendationsVersion((version) => version + 1);
-    navigate("/"); 
+    navigate("/");
+    const result = await logoutUser();
+    if (validationId === sessionValidationId.current && !result.revoked) {
+      setToastMessage('Sessão local encerrada. Não foi possível confirmar a revogação no servidor.');
+    }
   };
 
   const handleLogin = async ({ identifier, password }) => {
     setLoginError("");
     setLoginSuccess("");
     const validationId = ++sessionValidationId.current;
+    const previousSessionId = readSession().id;
+    let loginSessionId = null;
     try {
       const data = await loginUser({ username: identifier.trim(), password });
-      if (!data?.access) throw new Error("O login não retornou um token de acesso válido.");
-      localStorage.setItem("accessToken", data.access);
-      if (data?.refresh) localStorage.setItem("refreshToken", data.refresh);
+      if (validationId !== sessionValidationId.current || previousSessionId !== readSession().id) return;
+      if (!data?.access || !data?.refresh) throw new Error("O login não retornou tokens válidos.");
+      loginSessionId = saveLoginSession(data, { notify: false });
       setAuthStatus("checking");
       setUserId(null);
       setRecommendationsVersion((version) => version + 1);
@@ -346,7 +375,7 @@ export default function App() {
       setTimeout(() => navigate("/"), 800);
     } catch (error) {
       if (validationId !== sessionValidationId.current) return;
-      ["accessToken", "access", "token", "refreshToken", "userRole"].forEach((key) => localStorage.removeItem(key));
+      if (loginSessionId) clearSession(loginSessionId);
       setAuthStatus("anonymous");
       setUserId(null);
       setUserRole("");

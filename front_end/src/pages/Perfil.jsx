@@ -6,6 +6,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import PreferenciasParticipante from '../components/preferences/PreferenciasParticipante.jsx';
+import { clearSession } from '../authSession.js';
 
 export default function Perfil() {
   const [loading, setLoading] = useState(true);
@@ -59,7 +60,7 @@ export default function Perfil() {
 
     try {
       await deletePerfil();
-      localStorage.clear();
+      clearSession();
       window.location.assign('/'); 
     } catch {
       setMensagem({ tipo: 'erro', texto: 'Erro ao tentar excluir a conta.' });

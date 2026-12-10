@@ -13,6 +13,8 @@ from .serializers import (
 )
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
+from rest_framework.exceptions import ValidationError
+import math
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from rest_framework.views import APIView
@@ -83,10 +85,22 @@ class EventoSocialListCreateView(ScopedRateLimitMixin, generics.ListCreateAPIVie
         lon = self.request.query_params.get('lon')
         raio = self.request.query_params.get('raio')
 
-        if lat and lon and raio:
-            ponto_usuario = Point(float(lon), float(lat), srid=4326)
+        if any(value is not None for value in (lat, lon, raio)):
+            if not all(value is not None and value.strip() for value in (lat, lon, raio)):
+                raise ValidationError({'localizacao': 'Informe lat, lon e raio juntos.'})
+            try:
+                latitude, longitude, radius = (float(value) for value in (lat, lon, raio))
+            except ValueError as exc:
+                raise ValidationError({'localizacao': 'Informe valores numéricos para lat, lon e raio.'}) from exc
+            if not all(math.isfinite(value) for value in (latitude, longitude, radius)):
+                raise ValidationError({'localizacao': 'Informe valores finitos para lat, lon e raio.'})
+            if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+                raise ValidationError({'localizacao': 'Latitude ou longitude fora dos limites geográficos.'})
+            if not 0 < radius <= 500:
+                raise ValidationError({'raio': 'O raio deve ser maior que zero e no máximo 500 km.'})
+            ponto_usuario = Point(longitude, latitude, srid=4326)
             queryset = queryset.filter(
-                localizacao__distance_lte=(ponto_usuario, D(km=float(raio)))
+                localizacao__distance_lte=(ponto_usuario, D(km=radius))
             )
 
         return queryset
@@ -171,7 +185,7 @@ class CancelarInscricaoView(ScopedRateLimitMixin, APIView):
             {
                 "mensagem": "Inscrição cancelada com sucesso!",
                 "status": inscricao.status,
-                "promovida": InscricaoSerializer(promovida).data if promovida else None,
+                "promovida": {"status": promovida.status} if promovida else None,
             },
             status=status.HTTP_200_OK,
         )

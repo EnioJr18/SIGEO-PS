@@ -7,5 +7,13 @@ export function getLinkComprovacao(evento) {
     ''
   );
 
-  return String(link).trim();
+  if (typeof link !== 'string') return '';
+  const trimmed = link.trim();
+  try {
+    const url = new URL(trimmed);
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) return '';
+    return trimmed;
+  } catch {
+    return '';
+  }
 }

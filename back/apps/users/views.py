@@ -4,6 +4,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db import transaction
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
 from .models import CustomUser
 from .models import UserPreference
 from .serializers import (
@@ -22,6 +24,25 @@ class RegisterView(ScopedRateLimitMixin, generics.CreateAPIView):
     serializer_class = RegisterSerializer
     rate_limit_scope = "register"
     rate_limit_methods = {"POST"}
+
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not isinstance(request.data, dict):
+            return Response({'detail': 'Informe o refresh token.'}, status=status.HTTP_400_BAD_REQUEST)
+        raw_refresh = request.data.get('refresh')
+        if not isinstance(raw_refresh, str) or not raw_refresh:
+            return Response({'detail': 'Informe o refresh token.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            token = RefreshToken(raw_refresh)
+            if str(token.get('user_id')) != str(request.user.pk):
+                return Response({'detail': 'Token inválido para esta sessão.'}, status=status.HTTP_403_FORBIDDEN)
+            token.blacklist()
+        except TokenError:
+            return Response({'detail': 'Refresh token inválido, expirado ou já revogado.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 class PerfilView(generics.RetrieveAPIView):
     serializer_class = UserSerializer

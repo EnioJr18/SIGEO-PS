@@ -471,9 +471,8 @@ def get_event_description_suggestion(data):
         }
     except (AIEmptyResponseError, AIProviderUnavailableError, AIExternalServiceError) as exc:
         logger.warning(
-            "Fallback local usado na sugestão de descrição: %s: %s",
+            "Fallback local usado na sugestão de descrição; tipo=%s",
             type(exc).__name__,
-            exc,
         )
 
         try:

@@ -216,17 +216,16 @@ cd back
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+python manage.py check
 ```
 
-Por padrão, o backend ficará disponível em:
+Ao iniciar o Django conforme o modo híbrido abaixo, o backend fica disponível em:
 
 ```txt
 http://127.0.0.1:8000
 ```
 
-Observação: se o `DATABASE_URL` apontar para um banco remoto, como Neon, confirme o ambiente antes de executar `migrate`.
+Os parâmetros de execução estão no modo híbrido abaixo. O modo de desenvolvimento recusa URLs de banco remoto.
 
 ### Modo híbrido: Django no Windows e serviços de dados no Docker
 
@@ -246,15 +245,16 @@ No PowerShell, configure as conexões locais nesta sessão e inicie o Django:
 
 ```powershell
 cd back
+$env:SIGEO_ENV = "development"
 $env:DATABASE_URL = "postgis://sigeo_dev:sigeo_local_dev_only@127.0.0.1:5432/sigeo_ps"
 $env:REDIS_URL = "redis://127.0.0.1:6379/0"
 .\.venv\Scripts\Activate.ps1
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Esses valores apontam para os serviços locais definidos no Compose e substituem URLs que possam estar no `.env`. O Redis só é publicado em `127.0.0.1`, sem exposição na rede. Em outro terminal, `npm run dev` inicia o Vite; ele usa a porta 5173 ou informa a porta alternativa caso ela esteja ocupada. As origens locais 5173 e 5174 estão autorizadas no Django.
+Esses valores substituem as URLs do `.env` apenas nesta sessão. Se o seu `back/.env` ainda aponta para Neon, remova manualmente a entrada `DATABASE_URL` ou substitua-a pela conexão local. Use `back/.env.example` como referência e mantenha os segredos no arquivo ignorado. Em outro terminal, execute `npm run dev -- --port 5174` para usar `http://localhost:5174`. As origens locais 5173 e 5174 estão autorizadas no Django.
 
-Para voltar ao backend em Docker, encerre o `runserver` Windows e execute `docker compose start backend`.
+Para voltar ao backend em Docker, encerre o `runserver` Windows e execute `docker compose up -d backend`.
 
 ## Ambiente local com Docker
 
@@ -308,7 +308,7 @@ As políticas são configuradas em `SIGEO_RATE_LIMITS` em `back/sigeo_core/setti
 
 Os escopos sensíveis incrementam contadores separados por usuário e por IP. Consultas públicas e demais operações usam o limite geral. Exceder um limite retorna HTTP 429 e `Retry-After`. Se Redis falhar, a API falha fechada com HTTP 503; ela não troca para contadores locais.
 
-`REDIS_URL` é obrigatório quando `DEBUG=False`; sem essa variável o Django não inicia. Em desenvolvimento, o padrão aponta para Redis local em `127.0.0.1:6379`, mas o serviço precisa estar ativo. Em implantação futura, todas as instâncias devem usar o mesmo Redis compartilhado e a variável deve apontar para esse serviço privado.
+`REDIS_URL` é obrigatório em `SIGEO_ENV=production`. No modo híbrido, o padrão usa Redis em `127.0.0.1:6379`. Em produção, todas as instâncias devem usar o mesmo Redis privado.
 
 O Nominatim usa cache de 24 horas e uma trava atômica compartilhada que permite iniciar no máximo uma chamada externa por segundo entre todas as instâncias e os dois caminhos de geocodificação. A busca de endereços exige ação explícita do usuário. As sugestões e o mapa exibem atribuição ao OpenStreetMap. Não envie endereços pessoais ou confidenciais.
 
@@ -330,7 +330,7 @@ Por padrão, o Vite disponibiliza o frontend em:
 http://localhost:5173
 ```
 
-O frontend usa `VITE_API_URL` quando configurada; por padrão, `API_BASE` aponta para:
+No servidor de desenvolvimento, o frontend usa `VITE_API_URL` quando configurada; o padrão é:
 
 ```js
 http://localhost:8000/api
@@ -339,28 +339,26 @@ http://localhost:8000/api
 
 ## Variáveis de ambiente
 
-Crie um arquivo `.env` dentro da pasta `back/` para configurar o backend.
+| Modo | Configuração | Banco e Redis |
+| --- | --- | --- |
+| Windows + Docker | `SIGEO_ENV=development` (padrão), com `back/.env` opcional | Loopback, `sigeo_ps`, Redis `/0` |
+| Compose | `SIGEO_ENV=docker` no backend | Hosts internos `db` e `redis`, `sigeo_ps`, Redis `/0` |
+| Testes | `DJANGO_SETTINGS_MODULE=sigeo_core.test_settings` | `SIGEO_TEST_DATABASE_URL` deve apontar ao banco local `sigeo_ps_test`; Redis `/2` e prefixos exclusivos |
+| Produção | `SIGEO_ENV=production` no processo | `DATABASE_URL` e `REDIS_URL` explícitas |
 
-Exemplo sem valores reais:
+PostgreSQL, Redis, Django e Vite são publicados pelo Compose em `127.0.0.1`. O backend continua usando a rede interna do Compose. A atualização dos bindings não exige recriar o volume do PostgreSQL nem mudar suas credenciais.
 
-```env
-SECRET_KEY=sua_chave_secreta_django
-DEBUG=True
-DATABASE_URL=postgres://usuario:senha@host:5432/banco?sslmode=require
-GEMINI_API_KEY=sua_chave_gemini_aqui
-GEMINI_MODEL=gemini-2.5-flash
-```
+### Render
 
-Variáveis relevantes:
+- Configure `SIGEO_ENV=production`, `DEBUG=False`, `DATABASE_URL` com PostGIS e TLS conforme o provedor, e `REDIS_URL` em instância privada de produção. Configure `SECRET_KEY` forte e exclusiva, com pelo menos 50 caracteres. A chave também assina JWTs, então planeje separadamente qualquer rotação.
+- Configure `ALLOWED_HOSTS` com os hosts reais do backend, separados por vírgula, sem esquema, porta ou wildcard. Em `CORS_ALLOWED_ORIGINS`, informe as origens HTTPS do frontend autorizado. Use `CSRF_TRUSTED_ORIGINS` apenas se houver envio de formulários de origens confiáveis fora da origem do backend.
+- O modo de produção ativa cookies seguros para sessão e CSRF, incluindo o Django Admin. O redirecionamento HTTPS fica ativo por padrão. Configure `SIGEO_TRUST_PROXY_HTTPS=true` somente após confirmar que a borda confiável controla `X-Forwarded-Proto` e que clientes não alcançam diretamente o Gunicorn. Valide que não há loops de redirecionamento.
+- `SECURE_HSTS_SECONDS` começa em zero. Após validar TLS e encaminhamento no ambiente de implantação, comece com um período curto, por exemplo 300 segundos, e aumente gradualmente. `includeSubDomains` e `preload` ficam desativados. O `check --deploy` pode recomendar um prazo maior ou essas opções.
+- Configure `GEMINI_API_KEY` e, se necessário, `GEMINI_MODEL`. `GDAL_LIBRARY_PATH` e `GEOS_LIBRARY_PATH` são opcionais para instalações que precisam indicar as bibliotecas explicitamente.
 
-- `SECRET_KEY`: chave secreta do Django.
-- `DEBUG`: controla o modo de depuração.
-- `DATABASE_URL`: conexão com PostgreSQL/PostGIS.
-- `GEMINI_API_KEY`: chave usada pela integração com Gemini.
-- `GEMINI_MODEL`: modelo Gemini usado pelo serviço de IA. O projeto usa `gemini-2.5-flash` como padrão quando não houver outro valor configurado.
-- `ALLOWED_HOSTS` está definido como `['*']` diretamente no código atual; deve ser restringido para os hosts reais antes de uma implantação pública. A entrada `ALLOWED_HOSTS` neste exemplo não é carregada pelo código atual.
-- `CORS_ALLOWED_ORIGINS` está definido diretamente em `settings.py`. A lista atual mantém a origem publicada e as origens locais `http://localhost:5173` e `http://localhost:5174`; não é uma variável lida do `.env`.
-- `GDAL_LIBRARY_PATH` e `GEOS_LIBRARY_PATH`: opcionais, úteis em ambientes que exigem configuração manual do GeoDjango.
+### Vercel
+
+Configure `VITE_API_URL` com o endereço público HTTPS da API, incluindo o prefixo `/api`, em cada ambiente de build. Exemplo fictício `https://api.example.invalid/api`. O build falha se a variável estiver ausente ou inválida. Origens de preview que precisem da API devem ser autorizadas explicitamente no backend.
 
 Importante: não versionar valores reais de `.env`, chaves Gemini, credenciais de banco ou segredos de produção.
 
@@ -674,12 +672,32 @@ Pontos implementados:
 
 ## Validações úteis
 
+### Sessões JWT e logout
+
+- O access token expira em **15 minutos**. Cada refresh token emitido expira em **7 dias**; como a rotação emite um novo refresh, isso não representa um prazo absoluto de 7 dias desde o login.
+- Quando uma chamada autenticada recebe HTTP 401, o frontend usa o endpoint de refresh existente, compartilha uma única renovação em andamento e repete a chamada original no máximo uma vez. HTTP 403 não inicia renovação. HTTP 429 mantém `Retry-After`; indisponibilidade temporária do refresh não apaga automaticamente a sessão.
+- No logout, o frontend envia o refresh token atual no corpo de uma requisição autenticada para `/api/users/logout/`. O backend confirma o proprietário e o adiciona à blacklist do Simple JWT. A sessão local é limpa mesmo se a revogação remota falhar; nesse caso, a interface informa que a revogação não foi confirmada.
+- A identificação da sessão no armazenamento local evita que respostas antigas restaurem tokens após logout ou troca de conta. Abas usam eventos de armazenamento para refletir mudanças de sessão e, quando disponível, Web Locks para serializar a renovação do refresh token. Sem Web Locks, uma corrida entre abas pode exigir novo login, mas não deve restaurar uma sessão encerrada.
+- A revogação do refresh **não invalida imediatamente** um access token já emitido: ele permanece utilizável até expirar, no máximo 15 minutos após sua emissão. Tokens em `localStorage` continuam expostos caso ocorra XSS; a migração para cookies não faz parte desta sprint.
+- A aplicação `rest_framework_simplejwt.token_blacklist` já está instalada e possui migrations próprias. O ambiente que executar logout precisa estar com essas migrations aplicadas antes de publicar a funcionalidade. Nenhuma migration foi aplicada ao banco de desenvolvimento nesta sprint.
+- Tokens emitidos antes desta mudança mantêm a expiração registrada neles. Refresh tokens antigos ainda válidos podem ser renovados; o novo access emitido passa a durar 15 minutos. Não há necessidade de login obrigatório na transição, salvo se o refresh anterior estiver expirado ou revogado.
+
+### Validação de dados
+
+- O cadastro exige senha com pelo menos **10 caracteres** e aplica os validadores nativos do Django para similaridade com dados da conta, senhas comuns e senhas apenas numéricas. A senha é validada no backend, armazenada em hash e não aparece na resposta da API. Contas existentes não são alteradas por essa política.
+- Descrições de eventos aceitam até **5.000 caracteres**; comentários de avaliações, até **2.000 caracteres**. Textos Unicode, acentos e pontuação continuam aceitos. Os limites são aplicados pelos serializers, sem alteração do schema.
+- O filtro geográfico de eventos requer `lat`, `lon` e `raio` juntos. Latitude deve estar entre -90 e 90, longitude entre -180 e 180; os três valores devem ser finitos e o raio deve ser maior que zero e no máximo **500 km**. Entradas inválidas recebem HTTP 400.
+- Links externos de comprovação são apresentados pelo frontend somente quando são URLs absolutas HTTP ou HTTPS válidas. Links abertos em nova aba usam `rel="noopener noreferrer"`, inclusive para dados legados recebidos pela API.
+- Falhas da integração Gemini registram apenas operação, categoria e tipo de erro. Mensagens de exceção, conteúdo do prompt, histórico, respostas privadas e segredos não são incluídos nos logs de fallback e do endpoint de descrição.
+
 Frontend:
 
 ```powershell
 cd front_end
 npm run lint
+$env:VITE_API_URL = "https://api.example.invalid/api"
 npm run build
+npm test
 ```
 
 Backend:
@@ -699,12 +717,10 @@ python manage.py makemigrations
 python manage.py migrate
 ```
 
-Testes automatizados:
+Testes automatizados no Docker local:
 
 ```powershell
-cd back
-.\.venv\Scripts\activate
-python manage.py test
+docker compose --profile test run --rm test pytest
 ```
 
 Os testes devem ser ampliados conforme o projeto evoluir. Antes de rodar `migrate`, confira se o banco configurado é o ambiente correto.

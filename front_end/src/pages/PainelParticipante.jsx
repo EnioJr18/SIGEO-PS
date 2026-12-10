@@ -7,6 +7,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import { clearSession } from '../authSession.js';
 
 const statusStyles = {
   confirmada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -117,7 +118,7 @@ export default function PainelParticipante() {
         setIsConfirmingAction(true);
       try {
         await deletePerfil();
-        localStorage.clear();
+        clearSession();
         navigate('/');
       } catch {
         setMensagem({ tipo: 'erro', texto: 'Erro ao tentar excluir a conta.' });

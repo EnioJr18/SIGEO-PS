@@ -4,32 +4,31 @@ from pathlib import Path
 import environ
 from datetime import timedelta
 from django.core.exceptions import ImproperlyConfigured
+from .environment import allowed_hosts, signing_secret, validate_database, validate_redis
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-env = environ.Env(
-    DEBUG=(bool, False), 
-    SECRET_KEY=(str, 'dev-insecure-secret-key-change-me'),
-    DATABASE_URL=(
-        str,
-        'postgres://postgres:postgres@127.0.0.1:5432/sigeo_ps?sslmode=disable',
-    ),
-)
-environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
+env = environ.Env()
+IS_TEST = os.environ.get('DJANGO_SETTINGS_MODULE') == 'sigeo_core.test_settings'
+MODE = 'test' if IS_TEST else os.environ.get('SIGEO_ENV', 'development')
+if MODE not in {'development', 'docker', 'test', 'production'} or (MODE == 'test' and not IS_TEST):
+    raise ImproperlyConfigured('Modo SIGEO_ENV inválido.')
+if MODE in {'development', 'docker'}:
+    environ.Env.read_env(BASE_DIR / '.env')
 
-SECRET_KEY = env('SECRET_KEY')
-DEBUG = env('DEBUG')
+PRODUCTION = MODE == 'production'
+SECRET_KEY = signing_secret(env.str('SECRET_KEY', default=''), MODE)
+DEBUG = env.bool('DEBUG', default=MODE in {'development', 'docker'})
+if PRODUCTION and DEBUG:
+    raise ImproperlyConfigured('DEBUG precisa estar desativado em produção.')
 GEMINI_API_KEY = env('GEMINI_API_KEY', default='')
 GEMINI_MODEL = env('GEMINI_MODEL', default='gemini-2.5-flash')
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = allowed_hosts(env.list('ALLOWED_HOSTS', default=[]), MODE)
 
-REDIS_URL = os.environ.get('REDIS_URL') or (
-    'redis://127.0.0.1:6379/0' if DEBUG else ''
-)
-if not REDIS_URL:
-    raise ImproperlyConfigured(
-        'REDIS_URL precisa estar configurada para habilitar a proteção compartilhada da API.'
-    )
+redis_host = 'redis' if MODE == 'docker' else '127.0.0.1'
+redis_db = 2 if IS_TEST else 0
+REDIS_URL = env.str('REDIS_URL', default='' if PRODUCTION else f'redis://{redis_host}:6379/{redis_db}')
+validate_redis(REDIS_URL, MODE)
 
 CACHES = {
     'default': {
@@ -145,13 +144,36 @@ TEMPLATES = [
     },
 ]
 
-DATABASES = {
-    'default': env.db('DATABASE_URL')
-}
+if IS_TEST:
+    database_url = env.str(
+        'SIGEO_TEST_DATABASE_URL',
+        default='postgis://sigeo_dev:sigeo_local_dev_only@127.0.0.1:5432/sigeo_ps_test',
+    )
+elif PRODUCTION:
+    database_url = env.str('DATABASE_URL')
+else:
+    database_host = 'db' if MODE == 'docker' else '127.0.0.1'
+    database_url = env.str(
+        'DATABASE_URL',
+        default=f'postgis://sigeo_dev:sigeo_local_dev_only@{database_host}:5432/sigeo_ps',
+    )
 
-DATABASES['default']['ENGINE'] = 'django.contrib.gis.db.backends.postgis'
+try:
+    database_config = env.db_url_config(database_url)
+except (ValueError, ImproperlyConfigured):
+    raise ImproperlyConfigured('Configure uma URL PostgreSQL/PostGIS válida para este ambiente.') from None
+if database_config.get('ENGINE') not in {'django.db.backends.postgresql', 'django.contrib.gis.db.backends.postgis'}:
+    raise ImproperlyConfigured('O SIGEO-PS exige PostgreSQL/PostGIS.')
+validate_database(database_config, MODE)
+DATABASES = {'default': {**database_config, 'ENGINE': 'django.contrib.gis.db.backends.postgis'}}
 
 LANGUAGE_CODE = 'pt-br'
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 10}},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
 TIME_ZONE = 'America/Maceio'
 USE_I18N = True
 USE_TZ = True
@@ -209,7 +231,7 @@ REST_FRAMEWORK = {
 AUTH_USER_MODEL = 'users.CustomUser'
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
@@ -223,18 +245,31 @@ SIMPLE_JWT = {
     'TOKEN_TYPE_CLAIM': 'token_type',
 }
 
-# Libera o acesso para qualquer origem (ideal para o MVP não dar dor de cabeça)
-# CORS_ALLOW_ALL_ORIGINS = True
-
-# Se quiser ser mais seguro e restrito (opcional), use esta configuração ao invés da de cima:
-CORS_ALLOWED_ORIGINS = [
-     "https://sigeo-ps.vercel.app",  
-     "http://localhost:5173",
-     "http://localhost:5174",
- ]
+CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[] if PRODUCTION else [
+    'http://localhost:5173', 'http://localhost:5174',
+    'http://127.0.0.1:5173', 'http://127.0.0.1:5174',
+])
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+if PRODUCTION and any(
+    not origin.startswith('https://') or '*' in origin
+    for origin in [*CORS_ALLOWED_ORIGINS, *CSRF_TRUSTED_ORIGINS]
+):
+    raise ImproperlyConfigured('Origens de produção devem usar HTTPS e ser explícitas.')
 
 # A autenticação usa JWT no cabeçalho Authorization; não há cookies cross-origin.
 CORS_ALLOW_CREDENTIALS = False
+
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SESSION_COOKIE_SECURE = PRODUCTION
+CSRF_COOKIE_SECURE = PRODUCTION
+SECURE_SSL_REDIRECT = PRODUCTION and env.bool('SECURE_SSL_REDIRECT', default=True)
+SECURE_HSTS_SECONDS = env.int('SECURE_HSTS_SECONDS', default=0) if PRODUCTION else 0
+if SECURE_HSTS_SECONDS < 0:
+    raise ImproperlyConfigured('SECURE_HSTS_SECONDS deve ser não negativo.')
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+if PRODUCTION and env.bool('SIGEO_TRUST_PROXY_HTTPS', default=False):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Configuração do GeoDjango para a nuvem (Railway/Deploy)

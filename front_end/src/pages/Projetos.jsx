@@ -236,7 +236,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
                     <div>
                       <p className="text-[0.65rem] text-slate-400 font-bold uppercase tracking-wider mb-0.5">Comprovação</p>
                       {linkComprovacao ? (
-                        <a href={linkComprovacao} target="_blank" rel="noreferrer" className="font-semibold text-sm text-blue-600 hover:text-blue-800 hover:underline transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">
+                        <a href={linkComprovacao} target="_blank" rel="noopener noreferrer" className="font-semibold text-sm text-blue-600 hover:text-blue-800 hover:underline transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">
                           Acessar comprovação
                         </a>
                       ) : (

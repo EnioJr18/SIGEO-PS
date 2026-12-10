@@ -57,6 +57,7 @@ class RecommendationResultSerializer(serializers.Serializer):
     dimensoes_nao_avaliadas = serializers.ListField(child=serializers.CharField())
 
 class EventoSocialSerializer(serializers.ModelSerializer):
+    descricao = serializers.CharField(max_length=5000)
     endereco = serializers.CharField(required=False, allow_blank=True)
     link_comprovacao = serializers.URLField(required=False, allow_blank=True, allow_null=True)
     latitude = serializers.FloatField(write_only=True, required=False)
@@ -183,6 +184,7 @@ class InscricaoSerializer(serializers.ModelSerializer):
 
 
 class AvaliacaoEventoSerializer(serializers.ModelSerializer):
+    comentario = serializers.CharField(max_length=2000, required=False, allow_blank=True)
     participante = serializers.HiddenField(default=serializers.CurrentUserDefault())
 
     class Meta:
