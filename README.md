@@ -379,10 +379,55 @@ http://localhost:8000/api
 | `POST` | `/api/users/token/refresh/` | Renovação de token JWT | Público |
 | `GET` | `/api/users/perfil/` | Dados do usuário autenticado | Protegido |
 | `PATCH` | `/api/users/perfil/` | Atualização do perfil | Protegido |
-| `DELETE` | `/api/users/perfil/` | Exclusão da conta | Protegido |
-| `GET` | `/api/users/preferencias/` | Lê (ou cria vazias) as preferências do participante | Participante autenticado |
+| `DELETE` | `/api/users/perfil/` | Exclusão da conta sem registros operacionais associados; `409` quando há vínculos | Protegido |
+| `GET` | `/api/users/preferencias/` | Lê as preferências do participante sem criar registro | Participante autenticado |
 | `PATCH` | `/api/users/preferencias/` | Atualiza parcialmente as preferências do próprio participante | Participante autenticado |
 | `DELETE` | `/api/users/preferencias/` | Exclui somente as preferências do próprio participante | Participante autenticado |
+| `POST` | `/api/users/encerramento/` | Registra solicitação de encerramento para análise | Titular autenticado |
+| `GET` | `/api/users/encerramento/` | Lista somente solicitações do titular | Titular autenticado |
+| `POST` | `/api/users/encerramento/<uuid>/cancelar/` | Cancela solicitação própria ainda solicitada | Titular autenticado |
+
+### Proteção da exclusão de conta
+
+O endpoint de perfil exclui somente a própria conta autenticada. Uma exclusão direta de organizador com eventos apagaria esses eventos e, por `CASCADE`, inscrições e avaliações de outras pessoas. Uma exclusão direta de participante com inscrição confirmada também removeria a inscrição sem executar a promoção da lista de espera. Logs de ações do Django Admin também usam `CASCADE`. Por isso, o endpoint verifica vínculos com eventos organizados, inscrições de qualquer status, avaliações, logs administrativos e solicitações de encerramento antes de excluir.
+
+Se houver qualquer desses vínculos, responde `409 Conflict`, sem excluir registros e sem encerrar a sessão:
+
+```json
+{
+  "code": "account_deletion_conflict",
+  "detail": "A conta possui registros associados. O encerramento exige um procedimento específico que ainda não está disponível."
+}
+```
+
+Organizadores sem eventos e participantes sem inscrições ou avaliações continuam podendo excluir a própria conta (`204 No Content`), desde que não tenham outros vínculos operacionais ou solicitações de encerramento registrados. Preferências da própria conta são removidas pela relação em cascata. A mesma regra de vínculos também protege uma conta que combine papéis ou registros antigos. O frontend mostra orientação no conflito e mantém a sessão; só a resposta de sucesso provoca limpeza local da sessão. Uma solicitação **cancelada** permanece no histórico e também bloqueia a exclusão direta, com o mesmo código `account_deletion_conflict` e uma mensagem específica; ela não é apagada para contornar a FK protegida.
+
+Esta proteção é específica do endpoint público de perfil. O Django Admin agora também restringe a exclusão de contas com vínculos operacionais, mas o ORM e comandos internos ainda podem acionar `CASCADE`; exigem operação privilegiada cuidadosa. A transação e o bloqueio da linha do usuário preservam a verificação e a exclusão contra inserções relacionadas já confirmadas no PostgreSQL, mas não garantem resposta amigável para toda escrita concorrente nem substituem um procedimento de encerramento com política de retenção. Tokens pendentes do SimpleJWT usam `SET_NULL` na relação com o usuário e podem permanecer após a exclusão; o tempo de limpeza, logs externos, backups e solicitações de titulares ainda precisam de definição. O projeto não declara conformidade integral com a LGPD por esta medida.
+
+### Solicitação de encerramento: fundação
+
+Esta etapa implementa apenas os estados `solicitada` e `cancelada`. `POST /api/users/encerramento/` aceita corpo vazio ou `reason_code` com `not_using`, `privacy` ou `other`, sem texto livre nem `user_id`. O titular é extraído do JWT. A primeira criação retorna `202` com `id` UUID, `status`, `requested_at`, `updated_at` e `version`. Repetir enquanto há uma solicitação aberta retorna `200` com o **mesmo ID**, sem novo evento de auditoria. Um bloqueio transacional no usuário e uma restrição parcial de unicidade impedem dois pedidos abertos simultâneos.
+
+`GET /api/users/encerramento/` devolve apenas a lista de solicitações do usuário autenticado, da mais recente à mais antiga, sem ator, motivo ou registros internos da auditoria. `POST /api/users/encerramento/<uuid>/cancelar/` retorna `200` com a solicitação atualizada; repetir o cancelamento retorna o mesmo estado, sem duplicar o evento. UUID de outra pessoa retorna `404`. A criação e o cancelamento registram eventos mínimos de auditoria na mesma transação. As escritas usam o rate limiting existente de perfil; `429` e `503` preservam o tratamento padrão.
+
+Solicitar ou cancelar **não altera** `is_active`, JWT, sessão, eventos, inscrições, lista de espera, avaliações, preferências ou dados pessoais. A interface em Perfil informa “Solicitação registrada para análise” e permite consultar e cancelar o pedido. A exclusão direta acima continua sendo um fluxo separado; depois que existir qualquer solicitação, inclusive cancelada, ela responde `409` e não remove a conta nem o histórico. O Django Admin também bloqueia a exclusão dessa conta. Nenhuma análise administrativa, desativação, anonimização, eliminação, prazo de atendimento ou canal institucional foi implementado. Um procedimento para concluir pedidos e resolver a retenção ainda depende de decisões futuras; esta etapa não declara conformidade integral com a LGPD.
+
+### Proteção de exclusões operacionais
+
+`DELETE /api/eventos/<id>/` mantém as permissões de proprietário e administrador. Eventos sem inscrições nem avaliações retornam `204 No Content`. Se houver inscrição **confirmada, pendente ou cancelada**, ou avaliação, retorna `409 Conflict` sem excluir o evento ou seus vínculos e sem encerrar a sessão:
+
+```json
+{
+  "code": "event_deletion_conflict",
+  "detail": "Este projeto possui inscrições ou avaliações e não pode ser excluído."
+}
+```
+
+No Django Admin, contas com eventos, inscrições, avaliações, logs ou solicitações de encerramento, bem como eventos com inscrições ou avaliações, não podem ser excluídos pela interface. Inscrições e avaliações não podem ser excluídas individualmente pelo Admin para preservar o histórico e a lista de espera. A ação de exclusão em massa foi removida desses quatro modelos. Contas e eventos sem vínculos protegidos continuam passíveis de exclusão individual autorizada. Consulta e edição continuam disponíveis conforme as permissões existentes. Um procedimento excepcional de exclusão ainda precisa de definição formal e não foi habilitado.
+
+O comando legado `popular_eventos` está desabilitado: antes ele executava exclusão de todos os eventos e do usuário `organizador_teste` antes de criar dados fictícios. Invocá-lo agora falha sem gravar ou excluir registros. O comando `preparar_demo_sprint_2e1` mantém suas próprias salvaguardas.
+
+Essas proteções cobrem a API, o Admin e o comando legado identificados. Chamadas diretas a `Model.delete()` ou `QuerySet.delete()`, cascatas iniciadas por outras operações, código interno e acesso direto ao banco ainda podem excluir dados. As FKs permanecem com `on_delete=CASCADE`; alterar o schema exige projeto separado. A verificação transacional bloqueia a linha do evento no PostgreSQL, compatível com o bloqueio usado pelo serviço de inscrições; isso não comprova todas as possíveis corridas. Política de retenção, direitos dos titulares e encerramento de contas continuam pendentes.
 
 ### Projetos sociais
 
@@ -393,7 +438,7 @@ http://localhost:8000/api
 | `POST` | `/api/eventos/` | Cria projeto social | Protegido |
 | `GET` | `/api/eventos/<id>/` | Detalha um projeto | Público |
 | `PATCH` | `/api/eventos/<id>/` | Atualiza projeto | Protegido |
-| `DELETE` | `/api/eventos/<id>/` | Exclui projeto | Protegido |
+| `DELETE` | `/api/eventos/<id>/` | Exclui projeto sem vínculos; `409` quando há inscrições ou avaliações | Protegido |
 | `GET` | `/api/eventos/geocodificar/?q=<texto>` | Busca sugestões de endereço/local | Público |
 
 ### Inscrições
@@ -402,8 +447,12 @@ http://localhost:8000/api
 |---|---|---|---|
 | `POST` | `/api/eventos/inscricoes/` | Inscreve participante em projeto | Protegido |
 | `GET` | `/api/eventos/minhas-inscricoes/` | Lista inscrições do participante autenticado | Protegido |
-| `GET` | `/api/eventos/inscricoes-recebidas/` | Lista inscrições recebidas pelo organizador | Protegido |
+| `GET` | `/api/eventos/inscricoes-recebidas/` | Lista inscrições dos eventos do organizador; aceita `?evento=<id>` para limitar a um evento | Organizador ou administrador |
 | `DELETE` | `/api/eventos/<evento_id>/cancelar-inscricao/` | Cancela inscrição do usuário no projeto | Protegido |
+
+Na tela de um projeto, o frontend envia `?evento=<id>` e recebe somente as inscrições desse evento, já filtradas no backend antes da serialização. O backend valida a propriedade do evento para o organizador; evento inexistente ou de outro organizador retorna `404`, ID inválido retorna `400`, e participantes/visitantes não recebem a listagem. O administrador pode consultar qualquer evento. Sem o parâmetro, a rota mantém o contrato anterior de listar os eventos autorizados do organizador ou todos os eventos para administradores; consumidores futuros devem preferir o filtro específico quando exibirem um único evento.
+
+O organizador continua vendo `id`, evento, título e data do evento, nome ou nome de usuário do participante, email, status e data da inscrição para inscrições confirmadas, pendentes e canceladas. A tela usa nome, email, status e data; o backend não envia senha, preferências ou localização do participante nessa resposta. A necessidade de manter email visível para inscrições canceladas e pendentes ainda exige decisão operacional e jurídica; nenhum campo foi removido sem essa definição. O serviço transacional de inscrições e lista de espera não foi alterado.
 
 ### Avaliações e impacto social
 
@@ -420,13 +469,21 @@ http://localhost:8000/api
 | `POST` | `/api/ai/sugerir-descricao-evento/` | Sugere ou melhora a descrição de um projeto social | Protegido |
 | `POST` | `/api/ai/explicar-recomendacao/` | Explica compatibilidade já calculada pelo backend | Participante autenticado com personalização ativa |
 
+O chatbot informa que mensagens e histórico recente podem ser enviados ao Gemini. O autocomplete informa que o texto de busca é enviado ao Nominatim; o mapa informa que carrega imagens do OpenStreetMap e que a área exibida após uso do GPS é consultada nesse serviço. São avisos técnicos contextuais, sem afirmar retenção, transferência internacional ou base legal ainda não verificadas. Cadastro e preferências também exibem avisos factuais; não há links para políticas inexistentes.
+
+## Decisões pendentes de minimização
+
+O frontend exige email no cadastro e nas telas de perfil, mas o serializer e o modelo permitem email vazio. O login usa nome de usuário, não email. Não foi encontrado envio de notificações por email no código; o uso operacional identificado é a exibição do email ao organizador na lista de inscritos. Torná-lo opcional na interface pode deixar o organizador sem esse contato; torná-lo obrigatório no backend exige revisar contas existentes sem email e a finalidade do dado. A recomendação é decidir primeiro se contato por email é uma função necessária da plataforma e definir em quais status o organizador precisa vê-lo. Nesta sprint, a obrigatoriedade atual não foi alterada.
+
+As respostas de perfil, eventos, avaliações, recomendações e chatbot foram revisadas no escopo da Sprint 3C.3A. Não houve remoção de campos desses contratos nem mudança nos serializers de inscrição: o risco concreto de transferência ampla na tela de inscritos foi tratado com filtro autorizado no backend. A precisão de localização permanece a informada pelo usuário. Para etapa posterior, as opções incluem escolher apenas um centro de bairro/município ou quantizar coordenadas novas no backend; ambas afetam distância e pontuação e exigem decisão antes de modificar o armazenamento.
+
 ## Preferências dos participantes
 
-O modelo `UserPreference` possui relação um para um com `CustomUser` e exclusão em cascata. Somente usuários autenticados com perfil `comum` podem acessar o endpoint; cada requisição opera exclusivamente sobre a conta autenticada. GET cria e retorna um registro vazio quando necessário, PATCH atualiza somente os campos enviados e DELETE responde `204` removendo apenas as preferências.
+O modelo `UserPreference` possui relação um para um com `CustomUser` e exclusão em cascata. Somente usuários autenticados com perfil `comum` podem acessar o endpoint; cada requisição opera exclusivamente sobre a conta autenticada. GET não grava: na ausência de registro, retorna os valores vazios habituais e `cadastradas: false`; com registro existente, retorna `cadastradas: true`. `personalizacao_ativa` continua distinguindo preferências salvas porém desativadas. PATCH atualiza somente os campos enviados, cria o registro quando necessário e retorna `cadastradas: true`. DELETE responde `204` removendo apenas as preferências. O campo `cadastradas` é aditivo ao contrato anterior.
 
 Os campos `categorias_interesse`, `habilidades`, `dias_disponiveis` e `periodos_disponiveis` são listas opcionais. Categorias usam os mesmos códigos de `EventoSocial`: `saude`, `educacao`, `cultura`, `esporte`, `assistencia_social`, `meio_ambiente`, `tecnologia` e `outro`. Dias aceitos: `segunda`, `terca`, `quarta`, `quinta`, `sexta`, `sabado` e `domingo`; períodos: `manha`, `tarde` e `noite`. Categorias e habilidades repetidas são normalizadas sem diferenciar maiúsculas de minúsculas. São aceitas até 20 habilidades, cada uma com até 80 caracteres.
 
-`regiao_interesse` é opcional e aceita até 120 caracteres. `localizacao_referencia` também é opcional, usa SRID 4326 e é representada como `{ "latitude": -9.6, "longitude": -35.7 }`. Trata-se de uma localização aproximada; não informe endereço residencial. Não há coleta automática. `raio_km` aceita valores inteiros de 1 a 500 e requer uma localização de referência.
+`regiao_interesse` é opcional e aceita até 120 caracteres. `localizacao_referencia` também é opcional, usa SRID 4326 e é representada como `{ "latitude": -9.6, "longitude": -35.7 }`. O backend armazena as coordenadas numéricas informadas sem arredondamento ou quantização deliberada. Por isso, escolha manualmente um ponto como o centro de bairro ou município e não informe endereço residencial. Não há coleta automática neste formulário. `raio_km` aceita valores inteiros de 1 a 500 e requer uma localização de referência. Alterar a precisão afetaria o cálculo de distância e a pontuação das recomendações; a decisão fica para etapa posterior, sem modificar coordenadas já armazenadas nesta sprint.
 
 `personalizacao_ativa` começa como `false`. A pessoa participante precisa ativá-la explicitamente. Desativar mantém os dados cadastrados; excluir preferências é uma ação separada. A Sprint 2A não calculava recomendações nem enviava o conjunto de preferências à IA. A explicação posterior usa somente o score e fatos determinísticos necessários, conforme a seção de explicações.
 

@@ -1,3 +1,7 @@
+from datetime import timedelta
+from ipaddress import IPv6Address
+from uuid import uuid4
+
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError
@@ -8,7 +12,6 @@ from rest_framework.test import APITestCase
 
 from apps.events.models import EventoSocial, Inscricao
 from apps.users.models import UserPreference
-from datetime import timedelta
 
 
 User = get_user_model()
@@ -25,6 +28,7 @@ class RegistrationRoleTests(APITestCase):
                 "role": role,
             },
             format="json",
+            REMOTE_ADDR=str(IPv6Address(uuid4().int)),
         )
 
     def test_public_registration_creates_common_user(self):
@@ -120,7 +124,7 @@ class UserPreferenceAPITests(APITestCase):
         )
         self.url = reverse("preferencias")
 
-    def test_get_creates_empty_preferences_for_participant(self):
+    def test_get_returns_empty_preferences_without_creating_a_record(self):
         self.client.force_authenticate(user=self.participant)
 
         response = self.client.get(self.url)
@@ -129,7 +133,23 @@ class UserPreferenceAPITests(APITestCase):
         self.assertFalse(response.data["personalizacao_ativa"])
         self.assertEqual(response.data["categorias_interesse"], [])
         self.assertIsNone(response.data["localizacao_referencia"])
-        self.assertTrue(UserPreference.objects.filter(user=self.participant).exists())
+        self.assertFalse(response.data["cadastradas"])
+        self.assertFalse(UserPreference.objects.filter(user=self.participant).exists())
+
+    def test_get_existing_preferences_distinguishes_inactive_from_absent(self):
+        UserPreference.objects.create(
+            user=self.participant,
+            categorias_interesse=["educacao"],
+            personalizacao_ativa=False,
+        )
+        self.client.force_authenticate(user=self.participant)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["cadastradas"])
+        self.assertFalse(response.data["personalizacao_ativa"])
+        self.assertEqual(response.data["categorias_interesse"], ["educacao"])
 
     def test_anonymous_user_is_rejected(self):
         response = self.client.get(self.url)
@@ -162,6 +182,7 @@ class UserPreferenceAPITests(APITestCase):
         self.assertEqual(response.data["categorias_interesse"], ["educacao"])
         self.assertEqual(response.data["habilidades"], ["Primeiros socorros", "Fotografia"])
         self.assertTrue(response.data["personalizacao_ativa"])
+        self.assertTrue(response.data["cadastradas"])
 
     def test_patch_preserves_fields_not_sent(self):
         preference = UserPreference.objects.create(
@@ -265,6 +286,19 @@ class UserPreferenceAPITests(APITestCase):
         self.assertEqual(response.data["localizacao_referencia"]["latitude"], -9.6)
         self.assertIsNone(response.data["raio_km"])
 
+    def test_location_is_stored_with_supplied_precision(self):
+        self.client.force_authenticate(user=self.participant)
+        response = self.client.patch(
+            self.url,
+            {"localizacao_referencia": {"latitude": -9.600123, "longitude": -35.700456}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        preference = UserPreference.objects.get(user=self.participant)
+        self.assertAlmostEqual(preference.localizacao_referencia.y, -9.600123, places=6)
+        self.assertAlmostEqual(preference.localizacao_referencia.x, -35.700456, places=6)
+
     def test_deactivate_preserves_saved_preferences(self):
         preference = UserPreference.objects.create(
             user=self.participant,
@@ -281,6 +315,7 @@ class UserPreferenceAPITests(APITestCase):
         preference.refresh_from_db()
         self.assertFalse(preference.personalizacao_ativa)
         self.assertEqual(preference.categorias_interesse, ["educacao"])
+        self.assertTrue(response.data["cadastradas"])
 
     def test_preferences_are_scoped_to_authenticated_user(self):
         UserPreference.objects.create(
@@ -294,7 +329,7 @@ class UserPreferenceAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["categorias_interesse"], [])
 
-    def test_delete_removes_only_preferences_and_get_creates_empty_again(self):
+    def test_delete_removes_only_preferences_and_get_stays_read_only(self):
         preference = UserPreference.objects.create(
             user=self.participant,
             categorias_interesse=["educacao"],
@@ -327,6 +362,8 @@ class UserPreferenceAPITests(APITestCase):
         self.assertEqual(fetched.status_code, status.HTTP_200_OK)
         self.assertFalse(fetched.data["personalizacao_ativa"])
         self.assertEqual(fetched.data["categorias_interesse"], [])
+        self.assertFalse(fetched.data["cadastradas"])
+        self.assertFalse(UserPreference.objects.filter(user=self.participant).exists())
 
     def test_patch_cannot_set_owner_or_access_another_user_id(self):
         UserPreference.objects.create(user=self.other_participant)

@@ -205,8 +205,9 @@ export async function getProfile() {
   return request('/users/perfil/');
 }
 
-export async function getInscricoesRecebidas() {
-  return request('/eventos/inscricoes-recebidas/');
+export async function getInscricoesRecebidas(eventoId) {
+  const query = eventoId == null ? '' : `?evento=${encodeURIComponent(eventoId)}`;
+  return request(`/eventos/inscricoes-recebidas/${query}`);
 }
 
 // Adicione isso junto com as outras funções do api.js
@@ -314,6 +315,24 @@ export const deletePerfil = async () => {
 
   return true;
 };
+
+export async function getClosureRequests() {
+  return request('/users/encerramento/', { cache: 'no-store' });
+}
+
+export async function createClosureRequest() {
+  return request('/users/encerramento/', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function cancelClosureRequest(requestId) {
+  return request(`/users/encerramento/${encodeURIComponent(requestId)}/cancelar/`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
 
 export async function getPreferencias() {
   return request('/users/preferencias/');

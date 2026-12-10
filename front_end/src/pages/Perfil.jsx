@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, CheckCircle, ShieldCheck, UserRound } from 'lucide-react';
-import { getPerfil, updatePerfil, deletePerfil } from '../api';
+import { getPerfil, updatePerfil } from '../api';
+import { accountDeletionErrorMessage, deleteAccountAndClearSession } from '../accountDeletion.js';
 import Button from '../components/ui/Button.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import PreferenciasParticipante from '../components/preferences/PreferenciasParticipante.jsx';
-import { clearSession } from '../authSession.js';
+import ClosureRequestPanel from '../components/account/ClosureRequestPanel.jsx';
 
 export default function Perfil() {
   const [loading, setLoading] = useState(true);
@@ -59,11 +60,10 @@ export default function Perfil() {
     setIsDeletingAccount(true);
 
     try {
-      await deletePerfil();
-      clearSession();
+      await deleteAccountAndClearSession();
       window.location.assign('/'); 
-    } catch {
-      setMensagem({ tipo: 'erro', texto: 'Erro ao tentar excluir a conta.' });
+    } catch (error) {
+      setMensagem({ tipo: 'erro', texto: accountDeletionErrorMessage(error) });
       setConfirmDeleteOpen(false);
     } finally {
       setIsDeletingAccount(false);
@@ -142,11 +142,13 @@ export default function Perfil() {
 
           {perfil.role === 'comum' && <PreferenciasParticipante />}
 
+          <ClosureRequestPanel />
+
           {/* Zona de Perigo (LGPD) */}
           <div className="bg-red-50 border border-red-200 p-6 md:p-8 rounded-3xl">
             <h3 className="text-xl font-bold text-red-700 mb-2">Zona de Perigo</h3>
             <p className="text-red-600/80 mb-6 max-w-xl text-sm">
-              Ao excluir sua conta, todos os seus dados e histórico de acessos serão apagados permanentemente. Isso não pode ser desfeito.
+              A exclusão direta só é permitida sem eventos, inscrições, avaliações, logs ou solicitações de encerramento registrados. O pedido de análise acima não exclui dados e, mesmo cancelado, permanece no histórico.
             </p>
             <Button
               variant="danger"
@@ -163,7 +165,7 @@ export default function Perfil() {
       <ConfirmDialog
         open={confirmDeleteOpen}
         title="Excluir conta permanentemente?"
-        description="Todos os seus dados, inscrições e histórico serão apagados. Essa ação não pode ser desfeita."
+        description="Se houver registros associados ou solicitação de encerramento, a exclusão direta será bloqueada e sua conta permanecerá ativa."
         confirmLabel="Excluir minha conta"
         cancelLabel="Manter conta"
         variant="danger"

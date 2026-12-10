@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 from .settings import *  # noqa: F403
 
@@ -6,8 +7,9 @@ from .settings import *  # noqa: F403
 if MODE != "test":  # noqa: F405
     raise ImproperlyConfigured("Use DJANGO_SETTINGS_MODULE=sigeo_core.test_settings para os testes.")  # noqa: F405
 
+test_run_prefix = uuid4().hex
 for cache_alias, cache_config in CACHES.items():  # noqa: F405
-    cache_config["KEY_PREFIX"] = f"sigeo:test:{cache_alias}"
+    cache_config["KEY_PREFIX"] = f"sigeo:test:{test_run_prefix}:{cache_alias}"
 
 
 database = DATABASES["default"]  # noqa: F405

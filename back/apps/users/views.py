@@ -4,16 +4,22 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.contrib.admin.models import LogEntry
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
-from .models import CustomUser
+from .models import CustomUser, PrivacyRequest
 from .models import UserPreference
+from apps.events.models import AvaliacaoEvento, EventoSocial, Inscricao
 from .serializers import (
     RegisterSerializer,
     UserPreferenceSerializer,
     UserSerializer,
     UserProfileSerializer,
+    ClosureRequestInputSerializer,
+    PrivacyRequestSerializer,
 )
+from .closure import cancel_closure, request_closure
 from apps.users.permissions import IsCommonParticipant
 from sigeo_core.throttling import ScopedRateLimitMixin
 
@@ -61,13 +67,86 @@ class UserProfileView(ScopedRateLimitMixin, generics.RetrieveUpdateDestroyAPIVie
         # Ignora qualquer ID na URL e garante que o usuário só mexe na própria conta
         return self.request.user
 
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        # Serialize the check and deletion with writes referencing this account.
+        user = get_object_or_404(
+            CustomUser.objects.select_for_update(), pk=self.get_object().pk,
+        )
+        if PrivacyRequest.objects.filter(subject=user).exists():
+            return Response(
+                {
+                    'code': 'account_deletion_conflict',
+                    'detail': (
+                        'A conta possui uma solicitação de encerramento registrada. '
+                        'A exclusão direta não está disponível para esta conta.'
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        has_related_records = (
+            EventoSocial.objects.filter(organizador=user).exists()
+            or Inscricao.objects.filter(participante=user).exists()
+            or AvaliacaoEvento.objects.filter(participante=user).exists()
+            or LogEntry.objects.filter(user=user).exists()
+        )
+        if has_related_records:
+            return Response(
+                {
+                    'code': 'account_deletion_conflict',
+                    'detail': (
+                        'A conta possui registros associados. O encerramento exige '
+                        'um procedimento específico que ainda não está disponível.'
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        self.perform_destroy(user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ClosureRequestView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    rate_limit_scope = "profile_write"
+    rate_limit_methods = {"POST"}
+
+    def get(self, request):
+        requests = PrivacyRequest.objects.filter(subject=request.user)
+        return Response(PrivacyRequestSerializer(requests, many=True).data)
+
+    def post(self, request):
+        serializer = ClosureRequestInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        closure_request, created = request_closure(
+            subject=request.user,
+            reason_code=serializer.validated_data["reason_code"],
+        )
+        return Response(
+            PrivacyRequestSerializer(closure_request).data,
+            status=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK,
+        )
+
+
+class ClosureRequestCancelView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    rate_limit_scope = "profile_write"
+    rate_limit_methods = {"POST"}
+
+    def post(self, request, request_id):
+        closure_request, _cancelled = cancel_closure(
+            subject=request.user, request_id=request_id,
+        )
+        return Response(PrivacyRequestSerializer(closure_request).data)
+
 
 class UserPreferenceView(APIView):
     permission_classes = [IsAuthenticated, IsCommonParticipant]
 
     def get(self, request):
-        preferences, _created = UserPreference.objects.get_or_create(user=request.user)
-        return Response(UserPreferenceSerializer(preferences).data)
+        preferences = UserPreference.objects.filter(user=request.user).first()
+        data = UserPreferenceSerializer(preferences or UserPreference(user=request.user)).data
+        data['cadastradas'] = preferences is not None
+        return Response(data)
 
     @transaction.atomic
     def patch(self, request):
@@ -81,7 +160,7 @@ class UserPreferenceView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response(serializer.data)
+        return Response({**serializer.data, 'cadastradas': True})
 
     @transaction.atomic
     def delete(self, request):

@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { AlertTriangle, Calendar, CalendarDays, CalendarX, CheckCircle, Clock3, History, Settings, Sprout, Star } from 'lucide-react';
-import { avaliarEvento, cancelarInscricao, getPerfil, updatePerfil, deletePerfil, getMinhasInscricoes } from '../api';
+import { avaliarEvento, cancelarInscricao, getPerfil, updatePerfil, getMinhasInscricoes } from '../api';
+import { accountDeletionErrorMessage, deleteAccountAndClearSession } from '../accountDeletion.js';
 import Button from '../components/ui/Button.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
-import { clearSession } from '../authSession.js';
 
 const statusStyles = {
   confirmada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -111,17 +111,16 @@ export default function PainelParticipante() {
   const handleExcluirConta = async () => {
     setConfirmDialog({
       title: 'Excluir conta permanentemente?',
-      description: 'Todos os seus dados, inscrições e histórico serão apagados. Essa ação não pode ser desfeita.',
+      description: 'Se houver registros associados ou solicitação de encerramento, a exclusão direta será bloqueada e sua conta permanecerá ativa.',
       confirmLabel: 'Excluir minha conta',
       cancelLabel: 'Manter conta',
       onConfirm: async () => {
         setIsConfirmingAction(true);
       try {
-        await deletePerfil();
-        clearSession();
+        await deleteAccountAndClearSession();
         navigate('/');
-      } catch {
-        setMensagem({ tipo: 'erro', texto: 'Erro ao tentar excluir a conta.' });
+      } catch (error) {
+        setMensagem({ tipo: 'erro', texto: accountDeletionErrorMessage(error) });
         setConfirmDialog(null);
       } finally {
         setIsConfirmingAction(false);
@@ -415,8 +414,12 @@ export default function PainelParticipante() {
             <div className="bg-red-50 border border-red-200 p-8 rounded-3xl">
               <h3 className="text-xl font-bold text-red-700 mb-2">Zona de Perigo</h3>
               <p className="text-red-600/80 mb-6 max-w-xl">
-                Ao excluir sua conta, todos os seus dados, histórico de inscrições e acessos serão apagados permanentemente. Isso não pode ser desfeito.
+                A exclusão direta só é permitida sem registros associados ou solicitações de encerramento, inclusive canceladas. Para pedir análise sem perder acesso, use a seção do perfil.
               </p>
+              <Link to="/perfil#encerramento" className="mb-5 inline-block font-semibold text-red-700 underline hover:text-red-900">
+                Solicitar análise de encerramento
+              </Link>
+              <div>
               <Button
                 variant="danger"
                 size="lg"
@@ -424,6 +427,7 @@ export default function PainelParticipante() {
               >
                 Excluir minha conta permanentemente
               </Button>
+              </div>
             </div>
           </div>
         )}

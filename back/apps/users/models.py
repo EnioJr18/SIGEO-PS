@@ -1,7 +1,11 @@
+import uuid
+
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.contrib.gis.db import models
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db.models import Q
 from sigeo_core.domain_choices import AVAILABLE_PERIOD_CHOICES, EVENT_CATEGORY_CHOICES, WEEKDAY_CHOICES
 from sigeo_core.normalization import normalize_string_list
 
@@ -90,3 +94,57 @@ class UserPreference(models.Model):
 
     def __str__(self):
         return f"Preferências de {self.user.username}"
+
+
+class PrivacyRequest(models.Model):
+    class Status(models.TextChoices):
+        REQUESTED = "solicitada", "Solicitada"
+        CANCELLED = "cancelada", "Cancelada"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    subject = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="closure_requests",
+    )
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.REQUESTED)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["-requested_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["subject"],
+                condition=Q(status="solicitada"),
+                name="unique_open_privacy_request_per_user",
+            ),
+        ]
+
+
+class PrivacyRequestEvent(models.Model):
+    class Reason(models.TextChoices):
+        SUBJECT_REQUEST = "subject_request", "Solicitação do titular"
+        NOT_USING = "not_using", "Não utiliza a plataforma"
+        PRIVACY = "privacy", "Privacidade"
+        OTHER = "other", "Outro motivo estruturado"
+        SUBJECT_CANCEL = "subject_cancel", "Cancelamento pelo titular"
+
+    request = models.ForeignKey(
+        PrivacyRequest,
+        on_delete=models.PROTECT,
+        related_name="events",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="closure_request_actions",
+    )
+    previous_status = models.CharField(max_length=20, blank=True)
+    next_status = models.CharField(max_length=20, choices=PrivacyRequest.Status.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reason_code = models.CharField(max_length=32, choices=Reason.choices)
+
+    class Meta:
+        ordering = ["created_at", "id"]

@@ -4,7 +4,7 @@ from rest_framework import serializers
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth.password_validation import validate_password
-from .models import CustomUser, UserPreference
+from .models import CustomUser, PrivacyRequest, PrivacyRequestEvent, UserPreference
 from sigeo_core.domain_choices import AVAILABLE_PERIOD_CHOICES, EVENT_CATEGORY_CHOICES, WEEKDAY_CHOICES
 from sigeo_core.normalization import normalize_string_list
 
@@ -56,6 +56,35 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'first_name', 'email', 'role']
         # Protegemos ID, username e role para ele não virar admin por conta própria!
         read_only_fields = ['id', 'username', 'role']
+
+
+class ClosureRequestInputSerializer(serializers.Serializer):
+    reason_code = serializers.ChoiceField(
+        choices=[
+            PrivacyRequestEvent.Reason.NOT_USING,
+            PrivacyRequestEvent.Reason.PRIVACY,
+            PrivacyRequestEvent.Reason.OTHER,
+        ],
+        required=False,
+        default=PrivacyRequestEvent.Reason.SUBJECT_REQUEST,
+    )
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) - {"reason_code"}:
+            raise serializers.ValidationError({"detail": "Informe apenas um motivo estruturado opcional."})
+        return super().to_internal_value(data)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) - {"reason_code"}:
+            raise serializers.ValidationError({"detail": "Informe apenas um motivo estruturado opcional."})
+        return super().to_internal_value(data)
+
+
+class PrivacyRequestSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PrivacyRequest
+        fields = ("id", "status", "requested_at", "updated_at", "version")
+        read_only_fields = fields
 
 
 class ApproximateLocationField(serializers.Field):

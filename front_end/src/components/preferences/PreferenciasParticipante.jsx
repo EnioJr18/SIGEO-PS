@@ -10,6 +10,7 @@ import Button from '../ui/Button.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import Input from '../ui/Input.jsx';
 import LoadingState from '../ui/LoadingState.jsx';
+import { savedPreferenceLabel, savedPreferenceState } from './preferenceState.js';
 
 const CATEGORIES = [
   ['saude', 'Saúde'],
@@ -78,6 +79,7 @@ export default function PreferenciasParticipante() {
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [savedState, setSavedState] = useState('absent');
 
   useEffect(() => {
     let active = true;
@@ -85,6 +87,7 @@ export default function PreferenciasParticipante() {
       .then((data) => {
         if (!active) return;
         setPreferences({ ...EMPTY_PREFERENCES, ...data });
+        setSavedState(savedPreferenceState(data));
         setSkillsText((data.habilidades || []).join('\n'));
         setLatitude(data.localizacao_referencia?.latitude?.toString() || '');
         setLongitude(data.localizacao_referencia?.longitude?.toString() || '');
@@ -152,7 +155,10 @@ export default function PreferenciasParticipante() {
       return;
     }
     const payload = {
-      ...preferences,
+      categorias_interesse: preferences.categorias_interesse,
+      dias_disponiveis: preferences.dias_disponiveis,
+      periodos_disponiveis: preferences.periodos_disponiveis,
+      personalizacao_ativa: preferences.personalizacao_ativa,
       habilidades: skills,
       regiao_interesse: preferences.regiao_interesse.trim(),
       localizacao_referencia: hasLatitude
@@ -165,6 +171,7 @@ export default function PreferenciasParticipante() {
     try {
       const saved = await updatePreferencias(payload);
       setPreferences({ ...EMPTY_PREFERENCES, ...saved });
+      setSavedState(savedPreferenceState(saved));
       setSkillsText((saved.habilidades || []).join('\n'));
       setLatitude(saved.localizacao_referencia?.latitude?.toString() || '');
       setLongitude(saved.localizacao_referencia?.longitude?.toString() || '');
@@ -182,6 +189,7 @@ export default function PreferenciasParticipante() {
     try {
       await deletePreferencias();
       setPreferences(EMPTY_PREFERENCES);
+      setSavedState('absent');
       setSkillsText('');
       setLatitude('');
       setLongitude('');
@@ -209,6 +217,10 @@ export default function PreferenciasParticipante() {
           <p className="mt-1 text-sm text-slate-500">O preenchimento é opcional e ajuda a encontrar oportunidades compatíveis na página de projetos.</p>
         </div>
       </div>
+
+      <p className="mb-5 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" role="status">
+        {savedPreferenceLabel(savedState)}
+      </p>
 
       {message.text && (
         <div className={`mb-5 rounded-xl border p-4 text-sm ${message.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`} role="status" aria-live="polite">
@@ -273,9 +285,9 @@ export default function PreferenciasParticipante() {
         <div className="rounded-2xl border border-slate-200 p-4 md:p-5">
           <div className="mb-3 flex items-center gap-2 text-slate-800">
             <MapPin aria-hidden="true" className="h-5 w-5 text-emerald-700" />
-            <h3 className="font-bold">Localização aproximada de referência</h3>
+            <h3 className="font-bold">Coordenadas de referência</h3>
           </div>
-          <p className="mb-4 text-sm text-slate-600">Opcional. Informe coordenadas aproximadas, como o centro de um bairro ou município. Não informe seu endereço residencial. A localização nunca é coletada automaticamente.</p>
+          <p className="mb-4 text-sm text-slate-600">Opcional. O sistema armazena as coordenadas exatamente como informadas. Prefira o centro de um bairro ou município; não informe sua residência. A localização não é coletada automaticamente.</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Latitude" name="latitude" type="number" step="any" min="-90" max="90" value={latitude} onChange={(event) => setLatitude(event.target.value)} />
             <Input label="Longitude" name="longitude" type="number" step="any" min="-180" max="180" value={longitude} onChange={(event) => setLongitude(event.target.value)} />

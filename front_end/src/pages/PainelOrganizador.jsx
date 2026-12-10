@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardList, Edit3, Plus, Trash2, Users } from 'lucide-react';
 import { getInscricoesRecebidas, deleteEvento } from '../api';
+import { deleteEventAndUpdate, eventDeletionErrorMessage } from '../eventDeletion.js';
 import Button from '../components/ui/Button.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
@@ -59,16 +60,18 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
     setErroAcao('');
 
     try {
-      await deleteEvento(eventoParaExcluir.id);
-      await onEventosChanged?.();
-      setInscricoes((current) => (
-        Array.isArray(current)
-          ? current.filter((inscricao) => String(inscricao.evento) !== String(eventoParaExcluir.id))
-          : current
-      ));
+      await deleteEventAndUpdate(eventoParaExcluir.id, {
+        deleteEvent: deleteEvento,
+        refreshEvents: onEventosChanged,
+        removeEnrollmentRows: (eventId) => setInscricoes((current) => (
+          Array.isArray(current)
+            ? current.filter((inscricao) => String(inscricao.evento) !== String(eventId))
+            : current
+        )),
+      });
       setEventoParaExcluir(null);
     } catch (error) {
-      setErroAcao(error.message || "Não foi possível excluir o projeto.");
+      setErroAcao(eventDeletionErrorMessage(error));
       setEventoParaExcluir(null);
     } finally {
       setIsDeleting(false);
@@ -227,7 +230,7 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
       <ConfirmDialog
         open={Boolean(eventoParaExcluir)}
         title="Excluir projeto?"
-        description="Essa ação removerá o projeto e pode afetar inscrições vinculadas."
+        description="Projetos com inscrições ou avaliações não podem ser excluídos."
         confirmLabel="Excluir projeto"
         cancelLabel="Voltar"
         variant="danger"

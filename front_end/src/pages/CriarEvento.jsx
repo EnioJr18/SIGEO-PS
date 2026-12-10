@@ -335,6 +335,7 @@ export default function CriarEvento({ onEventoSaved }) {
                         <p className="mt-1 text-sm text-slate-500">
                           Use a IA para sugerir ou melhorar a descrição do projeto.
                         </p>
+                        <p className="mt-1 text-xs text-slate-500">Título, categoria, local, data e descrição atual podem ser enviados ao Gemini para gerar a sugestão.</p>
                       </div>
                       <Button
                         type="button"

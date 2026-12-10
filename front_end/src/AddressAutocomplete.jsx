@@ -139,7 +139,7 @@ function AddressAutocomplete({ value, onChange, onSelect, placeholder = 'Rua, Ba
         </small>
       )}
       <small className="form-note">
-        Busca de endereços por <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> / Nominatim.
+        O texto pesquisado é enviado ao <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> / Nominatim para sugerir endereços. Evite informar endereço residencial.
       </small>
     </div>
   )

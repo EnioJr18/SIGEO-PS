@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Avg, Count
 from django.utils import timezone
 from rest_framework import generics, filters, status
@@ -114,6 +115,25 @@ class EventoSocialDetailView(ScopedRateLimitMixin, generics.RetrieveUpdateDestro
     rate_limit_scope = "event_write"
     rate_limit_methods = {"PUT", "PATCH", "DELETE"}
 
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        # O serviço de inscrições usa o mesmo bloqueio do evento.
+        self.queryset = EventoSocial.objects.select_for_update()
+        evento = self.get_object()
+        if (
+            Inscricao.objects.filter(evento=evento).exists()
+            or AvaliacaoEvento.objects.filter(evento=evento).exists()
+        ):
+            return Response(
+                {
+                    "code": "event_deletion_conflict",
+                    "detail": "Este projeto possui inscrições ou avaliações e não pode ser excluído.",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        self.perform_destroy(evento)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class EventosRecomendadosView(ScopedRateLimitMixin, APIView):
     permission_classes = [IsAuthenticated, IsCommonParticipant]
@@ -196,9 +216,26 @@ class InscricoesRecebidasView(generics.ListAPIView):
     permission_classes = [IsOrganizerOrAdmin]
 
     def get_queryset(self):
-        if self.request.user.role == 'admin':
-            return Inscricao.objects.all()
-        return Inscricao.objects.filter(evento__organizador=self.request.user)
+        evento_id = self.request.query_params.get('evento')
+        eventos_autorizados = EventoSocial.objects.all()
+        if self.request.user.role != 'admin':
+            eventos_autorizados = eventos_autorizados.filter(organizador=self.request.user)
+
+        inscricoes = Inscricao.objects.filter(
+            evento__in=eventos_autorizados,
+        ).select_related('participante', 'evento')
+        if evento_id is not None:
+            if (
+                not evento_id.isascii()
+                or not evento_id.isdecimal()
+                or len(evento_id) > 19
+                or int(evento_id) < 1
+            ):
+                raise ValidationError({'evento': 'Informe um ID de evento válido.'})
+            evento = get_object_or_404(eventos_autorizados, pk=int(evento_id))
+            return inscricoes.filter(evento=evento)
+
+        return inscricoes
 
 
 class AvaliarEventoView(ScopedRateLimitMixin, APIView):

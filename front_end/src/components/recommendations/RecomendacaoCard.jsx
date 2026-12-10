@@ -163,6 +163,7 @@ export default function RecomendacaoCard({ resultado, onDetails, onEventUnavaila
             {isRequesting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Sparkles aria-hidden="true" className="h-4 w-4" />}
             {isRequesting ? 'Preparando explicação...' : 'Por que este projeto combina comigo?'}
           </Button>
+          <p className="text-xs text-slate-500">Ao solicitar a explicação, um resumo da compatibilidade pode ser enviado ao Gemini.</p>
 
           {explanationError && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="alert">

@@ -197,6 +197,7 @@ function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, i
         </button>
         
         <div className="sheet-content">
+          <p className="sheet-msg">O mapa carrega imagens do OpenStreetMap. Se você usar o GPS, a área exibida no mapa será consultada nesse serviço.</p>
           {isLoading && <p className="sheet-msg">Carregando projetos...</p>}
           {apiError && <p className="sheet-msg text-danger">Erro ao carregar projetos.</p>}
           {mapNotice && <p className="sheet-msg">{mapNotice}</p>}

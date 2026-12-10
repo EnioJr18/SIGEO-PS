@@ -85,7 +85,8 @@ class EnvironmentTests(TestCase):
             config,
             "db = settings.DATABASES['default']; assert db['NAME'] == db['TEST']['NAME'] == 'sigeo_ps_test'; "
             "assert db['HOST'] == '127.0.0.1'; assert settings.REDIS_URL.endswith('/2'); "
-            "assert settings.CACHES['ratelimit']['KEY_PREFIX'] == 'sigeo:test:ratelimit'",
+            "prefix = settings.CACHES['ratelimit']['KEY_PREFIX']; "
+            "assert prefix.startswith('sigeo:test:') and prefix.endswith(':ratelimit')",
             test_mode=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)

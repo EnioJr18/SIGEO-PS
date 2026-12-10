@@ -39,6 +39,11 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
       return;
     }
 
+    if (form.password.length < 10) {
+      setLocalError('A senha deve ter pelo menos 10 caracteres.');
+      return;
+    }
+
     if (form.password !== form.confirmPassword) {
       setLocalError('As senhas não coincidem.');
       return;
@@ -107,7 +112,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
               onChange={handleChange}
               required
               placeholder="Crie uma senha"
-              minLength="6"
+              minLength={10}
               rightAction={(
                 <button
                   type="button"
@@ -132,7 +137,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
               onChange={handleChange}
               required
               placeholder="Repita a senha"
-              minLength="6"
+              minLength={10}
               rightAction={(
                 <button
                   type="button"
@@ -149,6 +154,8 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
               )}
             />
           </div>
+
+          <p className="text-xs text-slate-600">A senha deve ter pelo menos 10 caracteres. Ao se inscrever em um projeto, seu nome de usuário e e-mail podem ser exibidos ao organizador.</p>
 
           {/* Avisos de Erro / Sucesso */}
           {(localError || registerError) && (

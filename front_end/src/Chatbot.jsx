@@ -174,7 +174,8 @@ const Chatbot = ({ onOpenEvent }) => {
             )}
           </div>
 
-          <form onSubmit={handleSubmit} className="p-3 border-t border-slate-100 bg-white flex gap-2 items-center">
+          <p className="border-t border-slate-100 bg-white px-4 pt-2 text-xs text-slate-600">Suas mensagens e o histórico recente podem ser enviados ao Gemini para gerar respostas. Evite incluir dados pessoais sensíveis.</p>
+          <form onSubmit={handleSubmit} className="p-3 bg-white flex gap-2 items-center">
             <input
               type="text"
               value={message}
