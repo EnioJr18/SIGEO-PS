@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -34,6 +35,8 @@ def _proximo_status(evento):
 def inscrever_participante(*, evento_id, participante):
     """Create or reactivate an enrollment while serializing changes per event."""
     _validar_participante(participante)
+    if not get_user_model().objects.select_for_update().get(pk=participante.pk).is_active:
+        raise PermissionDenied("Conta desativada.")
     evento = _obter_evento_bloqueado(evento_id)
 
     if evento.organizador_id == participante.pk:
@@ -54,7 +57,8 @@ def inscrever_participante(*, evento_id, participante):
     novo_status = _proximo_status(evento)
     if inscricao:
         inscricao.status = novo_status
-        inscricao.save(update_fields=["status"])
+        inscricao.motivo_cancelamento = ""
+        inscricao.save(update_fields=["status", "motivo_cancelamento"])
         return inscricao
 
     return Inscricao.objects.create(
@@ -68,6 +72,8 @@ def inscrever_participante(*, evento_id, participante):
 def cancelar_inscricao(*, evento_id, participante):
     """Cancel an enrollment and promote at most one oldest waitlisted participant."""
     _validar_participante(participante)
+    if not get_user_model().objects.select_for_update().get(pk=participante.pk).is_active:
+        raise PermissionDenied("Conta desativada.")
     evento = _obter_evento_bloqueado(evento_id)
 
     inscricao = Inscricao.objects.select_for_update().filter(
@@ -81,7 +87,8 @@ def cancelar_inscricao(*, evento_id, participante):
 
     era_confirmada = inscricao.status == CONFIRMADA
     inscricao.status = CANCELADA
-    inscricao.save(update_fields=["status"])
+    inscricao.motivo_cancelamento = "desistencia_participante"
+    inscricao.save(update_fields=["status", "motivo_cancelamento"])
 
     promovida = None
     if era_confirmada:

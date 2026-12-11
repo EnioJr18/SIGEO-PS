@@ -164,8 +164,8 @@ class InscricaoSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Inscricao
-        fields = ['id', 'evento', 'evento_titulo', 'evento_data', 'participante', 'participante_nome', 'participante_email', 'status', 'data_inscricao']
-        read_only_fields = ['status', 'data_inscricao']
+        fields = ['id', 'evento', 'evento_titulo', 'evento_data', 'participante', 'participante_nome', 'participante_email', 'status', 'motivo_cancelamento', 'data_inscricao']
+        read_only_fields = ['status', 'motivo_cancelamento', 'data_inscricao']
         
         validators = []
 

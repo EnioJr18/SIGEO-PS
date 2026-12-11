@@ -51,7 +51,7 @@ class ClosureRequestAPITests(APITestCase):
         self.assertEqual(closure.subject_id, self.subject.pk)
         self.assertEqual(closure.status, "solicitada")
         self.assertEqual(closure.version, 1)
-        self.assertEqual(set(response.data), {"id", "status", "requested_at", "updated_at", "version"})
+        self.assertEqual(set(response.data), {"id", "status", "requested_at", "updated_at", "version", "public_message", "can_cancel"})
         event = PrivacyRequestEvent.objects.get(request=closure)
         self.assertEqual(event.actor_id, self.subject.pk)
         self.assertEqual((event.previous_status, event.next_status, event.reason_code), ("", "solicitada", "privacy"))

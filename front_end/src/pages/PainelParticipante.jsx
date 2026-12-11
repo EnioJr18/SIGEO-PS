@@ -216,7 +216,7 @@ export default function PainelParticipante() {
       <div className="container mx-auto px-4 max-w-4xl">
         
         {/* Cabeçalho */}
-        <div className="mb-8 rounded-3xl bg-gradient-to-r from-slate-900 to-blue-900 p-6 md:p-8 text-white shadow-lg">
+        <div className="mb-8 rounded-3xl bg-gradient-to-r from-slate-900 to-emerald-900 p-6 md:p-8 text-white shadow-lg">
           <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-bold text-blue-100 mb-4">
             <Sprout aria-hidden="true" className="w-4 h-4" />
             Área do participante
@@ -380,7 +380,7 @@ export default function PainelParticipante() {
         ========================================= */}
         {activeTab === 'perfil' && (
           <div className="space-y-8" role="tabpanel">
-            <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
+            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
               <h2 className="text-2xl font-bold text-slate-800 mb-6">Informações Pessoais</h2>
               
               <form onSubmit={handleSalvarPerfil}>
@@ -411,7 +411,7 @@ export default function PainelParticipante() {
             </div>
 
             {/* Zona de Perigo (LGPD / Exclusão) */}
-            <div className="bg-red-50 border border-red-200 p-8 rounded-3xl">
+            <div className="bg-red-50 border border-red-200 p-6 sm:p-8 rounded-3xl">
               <h3 className="text-xl font-bold text-red-700 mb-2">Zona de Perigo</h3>
               <p className="text-red-600/80 mb-6 max-w-xl">
                 A exclusão direta só é permitida sem registros associados ou solicitações de encerramento, inclusive canceladas. Para pedir análise sem perder acesso, use a seção do perfil.

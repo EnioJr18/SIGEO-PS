@@ -65,6 +65,7 @@ class Inscricao(models.Model):
     
     data_inscricao = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='confirmada')
+    motivo_cancelamento = models.CharField(max_length=32, blank=True, default='')
 
     class Meta:
         unique_together = ['participante', 'evento']

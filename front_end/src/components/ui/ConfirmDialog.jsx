@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import Button from './Button.jsx';
 
@@ -13,17 +13,41 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const dialogRef = useRef(null);
+  const cancelRef = useRef(null);
+  const titleId = useId();
+  const descriptionId = useId();
   useEffect(() => {
     if (!open) return undefined;
+    const previouslyFocused = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    cancelRef.current?.focus();
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !isLoading) {
         onCancel();
       }
+      if (event.key !== 'Tab') return;
+      const focusable = [...(dialogRef.current?.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])];
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
 
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus?.();
+    };
   }, [isLoading, onCancel, open]);
 
   if (!open) return null;
@@ -33,9 +57,11 @@ export default function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-[300] flex items-center justify-center bg-slate-950/70 px-4 py-6 backdrop-blur-sm">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="confirm-dialog-title"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
         className="w-full max-w-md rounded-3xl border border-slate-700 bg-slate-900 text-white shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 p-6">
@@ -44,11 +70,11 @@ export default function ConfirmDialog({
               <AlertTriangle aria-hidden="true" className="h-5 w-5" />
             </div>
             <div>
-              <h2 id="confirm-dialog-title" className="text-xl font-extrabold tracking-tight">
+              <h2 id={titleId} className="text-xl font-extrabold tracking-tight">
                 {title}
               </h2>
               {description && (
-                <p className="mt-2 text-sm leading-6 text-slate-300">
+                <p id={descriptionId} className="mt-2 text-sm leading-6 text-slate-300">
                   {description}
                 </p>
               )}
@@ -67,6 +93,7 @@ export default function ConfirmDialog({
 
         <div className="flex flex-col-reverse gap-3 p-6 sm:flex-row sm:justify-end">
           <Button
+            ref={cancelRef}
             type="button"
             variant="ghost"
             onClick={onCancel}

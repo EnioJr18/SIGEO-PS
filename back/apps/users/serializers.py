@@ -4,14 +4,24 @@ from rest_framework import serializers
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth.password_validation import validate_password
-from .models import CustomUser, PrivacyRequest, PrivacyRequestEvent, UserPreference
+from .models import (
+    ClosureCancellationAuthorization, ClosureCommunication, ClosurePreparation, CustomUser, PrivacyRequest,
+    PrivacyRequestEvent, UserPreference,
+)
+from .closure import ADMIN_TRANSITIONS, public_message_for
+from .closure_preparation import COMMUNICATION_REASONS, _can_contact_by_email
 from sigeo_core.domain_choices import AVAILABLE_PERIOD_CHOICES, EVENT_CATEGORY_CHOICES, WEEKDAY_CHOICES
 from sigeo_core.normalization import normalize_string_list
 
 class UserSerializer(serializers.ModelSerializer):
+    can_manage_closure = serializers.SerializerMethodField()
+
+    def get_can_manage_closure(self, obj):
+        return obj.is_staff and (obj.has_perm("users.review_privacyrequest") or obj.has_perm("users.execute_privacyrequest"))
+
     class Meta:
         model = CustomUser
-        fields = ('id', 'username', 'email', 'first_name', 'role')
+        fields = ('id', 'username', 'email', 'first_name', 'role', 'can_manage_closure')
         read_only_fields = ['id', 'username']
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -50,10 +60,15 @@ class RegisterSerializer(serializers.ModelSerializer):
         return user
     
 class UserProfileSerializer(serializers.ModelSerializer):
+    can_manage_closure = serializers.SerializerMethodField()
+
+    def get_can_manage_closure(self, obj):
+        return obj.is_staff and (obj.has_perm("users.review_privacyrequest") or obj.has_perm("users.execute_privacyrequest"))
+
     class Meta:
         model = CustomUser
         # Liberamos apenas os campos que o usuário pode ver/editar
-        fields = ['id', 'username', 'first_name', 'email', 'role']
+        fields = ['id', 'username', 'first_name', 'email', 'role', 'can_manage_closure']
         # Protegemos ID, username e role para ele não virar admin por conta própria!
         read_only_fields = ['id', 'username', 'role']
 
@@ -74,17 +89,163 @@ class ClosureRequestInputSerializer(serializers.Serializer):
             raise serializers.ValidationError({"detail": "Informe apenas um motivo estruturado opcional."})
         return super().to_internal_value(data)
 
+
+class PrivacyRequestSerializer(serializers.ModelSerializer):
+    public_message = serializers.SerializerMethodField()
+    can_cancel = serializers.SerializerMethodField()
+
+    def get_public_message(self, obj):
+        return public_message_for(obj)
+
+    def get_can_cancel(self, obj):
+        return obj.status in {PrivacyRequest.Status.REQUESTED, PrivacyRequest.Status.IN_REVIEW, PrivacyRequest.Status.SUSPENDED} and not ClosureCancellationAuthorization.objects.filter(request=obj).exists()
+
+    class Meta:
+        model = PrivacyRequest
+        fields = ("id", "status", "requested_at", "updated_at", "version", "public_message", "can_cancel")
+        read_only_fields = fields
+
+
+class AdminPrivacyRequestSerializer(serializers.ModelSerializer):
+    subject_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = PrivacyRequest
+        fields = ("id", "subject_id", "status", "requested_at", "updated_at", "version", "public_reason_code")
+        read_only_fields = fields
+
+
+class AdminPrivacyRequestEventSerializer(serializers.ModelSerializer):
+    actor_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = PrivacyRequestEvent
+        fields = ("id", "actor_id", "previous_status", "next_status", "created_at", "reason_code", "version")
+        read_only_fields = fields
+
+
+class AdminPrivacyRequestDetailSerializer(AdminPrivacyRequestSerializer):
+    events = AdminPrivacyRequestEventSerializer(many=True, read_only=True)
+
+    class Meta(AdminPrivacyRequestSerializer.Meta):
+        fields = AdminPrivacyRequestSerializer.Meta.fields + ("events",)
+
+
+class AdminTransitionInputSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=tuple(ADMIN_TRANSITIONS))
+    expected_version = serializers.IntegerField(min_value=1)
+    reason_code = serializers.CharField(max_length=40)
+
     def to_internal_value(self, data):
-        if not isinstance(data, dict) or set(data) - {"reason_code"}:
-            raise serializers.ValidationError({"detail": "Informe apenas um motivo estruturado opcional."})
+        if not isinstance(data, dict) or set(data) != {"action", "expected_version", "reason_code"}:
+            raise serializers.ValidationError({"detail": "Informe action, expected_version e reason_code."})
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        if attrs["reason_code"] not in ADMIN_TRANSITIONS[attrs["action"]][2]:
+            raise serializers.ValidationError({"reason_code": "Motivo incompatível com a ação."})
+        return attrs
+
+
+class ClosureProjectPlanSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    categoria_operacional = serializers.CharField()
+    data_hora = serializers.CharField()
+    cancelado = serializers.BooleanField()
+    inscricoes = serializers.DictField(child=serializers.IntegerField())
+    inscricoes_ativas_ids = serializers.ListField(child=serializers.IntegerField())
+    contatos_sem_email_valido = serializers.IntegerField()
+
+
+class ClosurePlanSerializer(serializers.Serializer):
+    titular_id = serializers.IntegerField()
+    solicitacao_id = serializers.UUIDField()
+    solicitacao_status = serializers.CharField()
+    versao_solicitacao = serializers.IntegerField()
+    gerado_em = serializers.CharField()
+    projetos = ClosureProjectPlanSerializer(many=True)
+    inscricoes_titular = serializers.DictField(child=serializers.IntegerField())
+    inscricoes_afetadas_total = serializers.IntegerField()
+    avaliacoes_total = serializers.IntegerField()
+    preferencias_presentes = serializers.BooleanField()
+    solicitacoes_anteriores = serializers.IntegerField()
+    acoes_administrativas = serializers.IntegerField()
+    acoes_em_outras_solicitacoes = serializers.IntegerField()
+    bloqueios = serializers.ListField(child=serializers.CharField())
+    acoes_propostas = serializers.ListField(child=serializers.CharField())
+    execucao_possivel = serializers.BooleanField()
+
+
+class ClosurePreparationSerializer(serializers.ModelSerializer):
+    request_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = ClosurePreparation
+        fields = ("id", "request_id", "request_version", "created_at", "snapshot")
+        read_only_fields = fields
+
+
+class ClosureCommunicationSerializer(serializers.ModelSerializer):
+    enrollment_id = serializers.IntegerField(read_only=True)
+    project_id = serializers.IntegerField(source="enrollment.evento_id", read_only=True)
+    participant_id = serializers.IntegerField(source="enrollment.participante_id", read_only=True)
+
+    class Meta:
+        model = ClosureCommunication
+        fields = ("id", "enrollment_id", "project_id", "participant_id", "status", "reason_code", "version", "updated_at")
+        read_only_fields = fields
+
+
+class AffectedEnrollmentSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    project_id = serializers.IntegerField(source="evento_id")
+    participant_id = serializers.IntegerField(source="participante_id")
+    status = serializers.CharField()
+    data_inscricao = serializers.DateTimeField()
+    contato_email_disponivel = serializers.SerializerMethodField()
+
+    def get_contato_email_disponivel(self, obj):
+        return _can_contact_by_email(obj.participante.email)
+
+
+class RegisterPreparationInputSerializer(serializers.Serializer):
+    expected_version = serializers.IntegerField(min_value=1)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) != {"expected_version"}:
+            raise serializers.ValidationError({"detail": "Informe apenas expected_version."})
         return super().to_internal_value(data)
 
 
-class PrivacyRequestSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = PrivacyRequest
-        fields = ("id", "status", "requested_at", "updated_at", "version")
-        read_only_fields = fields
+class UpdateCommunicationInputSerializer(serializers.Serializer):
+    expected_version = serializers.IntegerField(min_value=1)
+    status = serializers.ChoiceField(choices=ClosureCommunication.Status.choices)
+    reason_code = serializers.CharField(max_length=32)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) != {"expected_version", "status", "reason_code"}:
+            raise serializers.ValidationError({"detail": "Informe expected_version, status e reason_code."})
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        if attrs["reason_code"] not in COMMUNICATION_REASONS[attrs["status"]]:
+            raise serializers.ValidationError({"reason_code": "Motivo incompatível com o estado."})
+        return attrs
+
+
+class ClosureVersionInputSerializer(serializers.Serializer):
+    expected_version = serializers.IntegerField(min_value=1)
+    confirmation = serializers.CharField()
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) != {"expected_version", "confirmation"}:
+            raise serializers.ValidationError({"detail": "Informe expected_version e confirmation."})
+        return super().to_internal_value(data)
+
+    def validate_confirmation(self, value):
+        if value != self.context["required_confirmation"]:
+            raise serializers.ValidationError("Confirmação explícita inválida.")
+        return value
 
 
 class ApproximateLocationField(serializers.Field):

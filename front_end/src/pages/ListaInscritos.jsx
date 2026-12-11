@@ -55,14 +55,14 @@ const ListaInscritos = () => {
   return (
     <div className="min-h-screen bg-slate-50 py-10">
       <div className="container mx-auto px-4 max-w-5xl">
-        <div className="mb-6 rounded-3xl bg-gradient-to-r from-slate-900 to-blue-900 p-6 md:p-8 text-white shadow-lg">
+        <div className="mb-6 rounded-3xl bg-gradient-to-r from-slate-900 to-emerald-900 p-6 md:p-8 text-white shadow-lg">
           <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
             <div>
               <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-bold text-blue-100 mb-4">
                 <Users aria-hidden="true" className="w-4 h-4" />
                 Lista do projeto
               </span>
-              <h2 className="text-2xl md:text-3xl font-extrabold">Voluntários Inscritos</h2>
+              <h1 className="text-2xl md:text-3xl font-extrabold">Voluntários Inscritos</h1>
               <p className="text-sm md:text-base text-blue-100 mt-2 max-w-2xl">Acompanhe inscrições confirmadas, pendentes e canceladas neste projeto.</p>
             </div>
             <Button onClick={() => navigate(-1)} variant="secondary" size="md" className="bg-white text-slate-800 hover:bg-blue-50">

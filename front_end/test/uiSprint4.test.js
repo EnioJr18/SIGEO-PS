@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+let vite;
+let Input;
+let ConfirmDialog;
+let EventCard;
+
+before(async () => {
+  vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
+  ({ default: Input } = await vite.ssrLoadModule('/src/components/ui/Input.jsx'));
+  ({ default: ConfirmDialog } = await vite.ssrLoadModule('/src/components/ui/ConfirmDialog.jsx'));
+  ({ default: EventCard } = await vite.ssrLoadModule('/src/components/events/EventCard.jsx'));
+});
+
+after(async () => { await vite.close(); });
+
+test('input links its label, helper text and validation error without a supplied id', () => {
+  const html = renderToStaticMarkup(createElement(Input, {
+    label: 'Seu nome', error: 'Informe seu nome', 'aria-describedby': 'name-help',
+  }));
+  const id = html.match(/<label for="([^"]+)"/)?.[1];
+  assert.ok(id);
+  assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, new RegExp(`aria-describedby="name-help ${id}-error"`));
+  assert.match(html, /aria-invalid="true"/);
+});
+
+test('confirmation dialog announces title and details, while a closed dialog stays absent', () => {
+  const props = { open: true, title: 'Excluir projeto?', description: 'Confirme a exclusão.', onCancel() {}, onConfirm() {} };
+  const html = renderToStaticMarkup(createElement(ConfirmDialog, props));
+  assert.match(html, /role="dialog"/);
+  assert.match(html, /aria-modal="true"/);
+  assert.match(html, /aria-labelledby="[^"]+"/);
+  assert.match(html, /aria-describedby="[^"]+"/);
+  assert.equal(renderToStaticMarkup(createElement(ConfirmDialog, { ...props, open: false })), '');
+});
+
+test('event cards keep category and location readable on narrow layouts', () => {
+  const html = renderToStaticMarkup(createElement(EventCard, {
+    evento: { id: 12, titulo: 'Projeto', categoria: 'assistencia_social', cidade: 'Cidade de exemplo', vagas: 4 },
+    onDetails() {},
+  }));
+  assert.match(html, /assistencia_social/);
+  assert.match(html, /Cidade de exemplo/);
+  assert.doesNotMatch(html, /class="truncate"/);
+});

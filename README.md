@@ -385,7 +385,7 @@ http://localhost:8000/api
 | `DELETE` | `/api/users/preferencias/` | Exclui somente as preferências do próprio participante | Participante autenticado |
 | `POST` | `/api/users/encerramento/` | Registra solicitação de encerramento para análise | Titular autenticado |
 | `GET` | `/api/users/encerramento/` | Lista somente solicitações do titular | Titular autenticado |
-| `POST` | `/api/users/encerramento/<uuid>/cancelar/` | Cancela solicitação própria ainda solicitada | Titular autenticado |
+| `POST` | `/api/users/encerramento/<uuid>/cancelar/` | Cancela solicitação própria aberta | Titular autenticado |
 
 ### Proteção da exclusão de conta
 
@@ -406,11 +406,21 @@ Esta proteção é específica do endpoint público de perfil. O Django Admin ag
 
 ### Solicitação de encerramento: fundação
 
-Esta etapa implementa apenas os estados `solicitada` e `cancelada`. `POST /api/users/encerramento/` aceita corpo vazio ou `reason_code` com `not_using`, `privacy` ou `other`, sem texto livre nem `user_id`. O titular é extraído do JWT. A primeira criação retorna `202` com `id` UUID, `status`, `requested_at`, `updated_at` e `version`. Repetir enquanto há uma solicitação aberta retorna `200` com o **mesmo ID**, sem novo evento de auditoria. Um bloqueio transacional no usuário e uma restrição parcial de unicidade impedem dois pedidos abertos simultâneos.
+`POST /api/users/encerramento/` aceita corpo vazio ou `reason_code` com `not_using`, `privacy` ou `other`, sem texto livre nem `user_id`. O titular é extraído do JWT. A primeira criação retorna `202` com `id` UUID, `status`, `requested_at`, `updated_at`, `version` e `public_message`. Repetir enquanto há uma solicitação aberta (`solicitada`, `em_analise` ou `suspensa`) retorna `200` com o **mesmo ID**, sem novo evento de auditoria. Um bloqueio transacional no usuário e uma restrição parcial de unicidade impedem dois pedidos abertos simultâneos.
 
-`GET /api/users/encerramento/` devolve apenas a lista de solicitações do usuário autenticado, da mais recente à mais antiga, sem ator, motivo ou registros internos da auditoria. `POST /api/users/encerramento/<uuid>/cancelar/` retorna `200` com a solicitação atualizada; repetir o cancelamento retorna o mesmo estado, sem duplicar o evento. UUID de outra pessoa retorna `404`. A criação e o cancelamento registram eventos mínimos de auditoria na mesma transação. As escritas usam o rate limiting existente de perfil; `429` e `503` preservam o tratamento padrão.
+`GET /api/users/encerramento/` devolve apenas a lista de solicitações do usuário autenticado, da mais recente à mais antiga, sem ator, motivo interno ou registros da auditoria. `public_message` é uma mensagem segura definida no servidor conforme o estado e o código estruturado do motivo. `POST /api/users/encerramento/<uuid>/cancelar/` permite cancelar `solicitada`, `em_analise` ou `suspensa`; repetir o cancelamento retorna `200` sem duplicar o evento. `indeferida` responde `409` e não pode ser reaberta; um novo pedido é permitido e conserva o histórico. UUID de outra pessoa retorna `404`. Criação e cancelamento são transacionais. As escritas usam o rate limiting existente de perfil; `429` e `503` preservam o tratamento padrão.
 
-Solicitar ou cancelar **não altera** `is_active`, JWT, sessão, eventos, inscrições, lista de espera, avaliações, preferências ou dados pessoais. A interface em Perfil informa “Solicitação registrada para análise” e permite consultar e cancelar o pedido. A exclusão direta acima continua sendo um fluxo separado; depois que existir qualquer solicitação, inclusive cancelada, ela responde `409` e não remove a conta nem o histórico. O Django Admin também bloqueia a exclusão dessa conta. Nenhuma análise administrativa, desativação, anonimização, eliminação, prazo de atendimento ou canal institucional foi implementado. Um procedimento para concluir pedidos e resolver a retenção ainda depende de decisões futuras; esta etapa não declara conformidade integral com a LGPD.
+Solicitar, analisar, suspender, indeferir ou cancelar **não altera** `is_active`, JWT, sessão, eventos, inscrições, lista de espera, avaliações, preferências ou dados pessoais. A interface em Perfil mostra os cinco estados e a mensagem pública. A exclusão direta acima continua separada; depois que existir qualquer solicitação, inclusive `cancelada` ou `indeferida`, responde `409` e não remove a conta nem o histórico. O Django Admin também bloqueia a exclusão dessa conta. A migration `0004` anterior e a `0005` desta etapa precisam ser aplicadas por procedimento próprio no banco persistente; nesta sprint foram aplicadas apenas ao banco isolado de testes. Encerramento, desativação, anonimização, eliminação, retenção, prazo e canal institucional ainda dependem de decisões futuras. Não se declara conformidade integral com a LGPD.
+
+### Análise administrativa das solicitações
+
+Um usuário autenticado, `is_staff` e com a permissão específica `users.review_privacyrequest` pode consultar `GET /api/admin/privacy-requests/` (paginado, 20 por página, até 100) e `GET /api/admin/privacy-requests/<uuid>/` (inclui eventos mínimos da auditoria). A permissão não é concedida automaticamente a organizadores. As respostas administrativas contêm ID do titular e estados, mas não email, inscrições ou preferências. No Django Admin, a solicitação é somente leitura para esse revisor; status e histórico não podem ser editados ou excluídos pela interface.
+
+No Django Admin, somente superusuários podem criar contas, editar contas privilegiadas ou a própria conta administrativa, alterar campos de privilégios (`is_staff`, `is_superuser`, `role`, grupos e permissões), excluir contas ou administrar grupos. Pessoal administrativo limitado com permissão de alteração de usuários pode editar apenas dados básicos de contas comuns; campos adicionais enviados em formulários manipulados não concedem privilégios. A permissão de análise continua obrigatória também no serviço de transições.
+
+`POST /api/admin/privacy-requests/<uuid>/transicoes/` exige exatamente `action`, `expected_version` e `reason_code`. Ações e motivos aceitos: `iniciar_analise` (`review_started`), `registrar_pendencia` (`operational_pending` ou `information_pending`), `retomar_analise` (`review_resumed`) e `indeferir` (`rejection_unverified` ou `rejection_operational`). As únicas transições administrativas são `solicitada → em_analise → suspensa → em_analise → indeferida`, com indeferimento apenas desde `em_analise`. Estado ou versão incompatível retorna `409` com `code: closure_transition_conflict`; ação ou motivo inválido retorna `400`. A escrita usa o rate limiting existente de perfil.
+
+O serviço bloqueia primeiro a conta e depois a solicitação no PostgreSQL, valida permissão, versão, ação e estado e grava a nova versão e um evento de auditoria na mesma transação. O evento registra ator, estados, horário, código do motivo e versão; eventos antigos podem ter versão nula. Falha na auditoria reverte a transição. Mensagens públicas são modelos fechados por estado e motivo, sem justificativa livre. Esta etapa não autoriza execução de encerramento.
 
 ### Proteção de exclusões operacionais
 
@@ -423,7 +433,7 @@ Solicitar ou cancelar **não altera** `is_active`, JWT, sessão, eventos, inscri
 }
 ```
 
-No Django Admin, contas com eventos, inscrições, avaliações, logs ou solicitações de encerramento, bem como eventos com inscrições ou avaliações, não podem ser excluídos pela interface. Inscrições e avaliações não podem ser excluídas individualmente pelo Admin para preservar o histórico e a lista de espera. A ação de exclusão em massa foi removida desses quatro modelos. Contas e eventos sem vínculos protegidos continuam passíveis de exclusão individual autorizada. Consulta e edição continuam disponíveis conforme as permissões existentes. Um procedimento excepcional de exclusão ainda precisa de definição formal e não foi habilitado.
+No Django Admin, contas com eventos, inscrições, avaliações, logs ou solicitações de encerramento, bem como eventos com inscrições ou avaliações, não podem ser excluídos pela interface. Inscrições e avaliações não podem ser excluídas individualmente pelo Admin para preservar o histórico e a lista de espera. A ação de exclusão em massa foi removida desses quatro modelos. Contas sem vínculos protegidos só podem ser excluídas individualmente por superusuários; eventos sem vínculos seguem as permissões próprias de eventos. A consulta e edição de contas obedecem também às restrições de privilégios descritas acima. Um procedimento excepcional de exclusão ainda precisa de definição formal e não foi habilitado.
 
 O comando legado `popular_eventos` está desabilitado: antes ele executava exclusão de todos os eventos e do usuário `organizador_teste` antes de criar dados fictícios. Invocá-lo agora falha sem gravar ou excluir registros. O comando `preparar_demo_sprint_2e1` mantém suas próprias salvaguardas.
 
@@ -783,6 +793,48 @@ docker compose --profile test run --rm test pytest
 Os testes devem ser ampliados conforme o projeto evoluir. Antes de rodar `migrate`, confira se o banco configurado é o ambiente correto.
 
 ## Status do projeto
+
+### Sprint 3C.3D.2C: preparação operacional de encerramentos
+
+A rota autenticada `/admin/encerramentos` apresenta solicitações e vínculos. O backend exige `is_staff` e `users.review_privacyrequest` em todas as rotas administrativas abaixo. A permissão distinta `users.execute_privacyrequest` não é concedida junto com a de análise.
+
+Contratos em `/api/admin/privacy-requests/<uuid>/`:
+
+| Método e sufixo | Resultado |
+| --- | --- |
+| `GET vinculos/` e `GET plano/` | Prévia sem gravação: IDs, versão, projetos, contagens, bloqueios e ações propostas. `execucao_possivel` é `false`. |
+| `GET pendencias/` | Bloqueios, contagens de comunicação e preparação desatualizada. |
+| `GET inscricoes-afetadas/` | Inscrições futuras ativas paginadas, com IDs e disponibilidade de contato, sem e-mail ou motivo privado. |
+| `GET preparacoes/` | Histórico paginado das preparações. |
+| `POST preparacoes/` | `{ "expected_version": N }`; registra prévia e comunicações. Retorna 201 na criação, 200 na repetição e 409 em conflito. |
+| `GET comunicacoes/` | Registros paginados da preparação mais recente. |
+| `PATCH comunicacoes/<id>/` | `{ "expected_version": N, "status": "...", "reason_code": "..." }`; registra alteração e auditoria. 409 para conflito. |
+
+Os estados de comunicação são `pendente`, `registrada`, `falha` e `impossivel`. `registrada` significa apenas tentativa manual anotada, sem confirmação de entrega. Motivos aceitos: `tentativa_manual_registrada`, `tentativa_falhou`, `contato_indisponivel` e `nova_tentativa_pendente`, respectivamente. O rate limiting existente protege as gravações.
+
+A preparação persiste um retrato e sua assinatura para permitir revisão e detectar mudanças. As migrations aditivas `events/0010` e `users/0006` criam o motivo de cancelamento da inscrição e os registros operacionais; `users/0006` depende de `users/0005`. Permanecem pendentes no banco persistente; os testes usam somente `sigeo_ps_test`.
+
+O serviço interno de cancelamento coordenado usa transação, bloqueios de linha, revalidação do retrato, permissão de execução distinta, autorização persistente e auditoria por projeto. Não há rota nem fluxo administrativo para criar a autorização ou invocar esse serviço nesta sprint. Nenhum cancelamento de projeto, desativação de conta ou notificação real está disponível. Antes de liberar a execução, é necessário aprovar um procedimento de comunicação verificável, definir quem concede a autorização e como ela é auditada, validar dados legados e testar a operação com a infraestrutura de notificações escolhida.
+
+### Sprint 3C.3D.2D: autorização e desativação controlada
+
+A migration aditiva `users/0007` depende de `users/0006`, acrescenta a versão de sessão e os estados `autorizada`, `concluida` e `reativada`, e mantém a unicidade de pedidos abertos incluindo `autorizada`. A autorização persistida é distinta da revisão: o revisor registra a preparação, outra pessoa com `users.execute_privacyrequest` autoriza, e uma terceira pessoa com essa permissão executa. O titular não pode cancelar após a primeira autorização, mesmo se ela for devolvida para nova análise. Uma versão esperada e uma frase de confirmação explícita são exigidas em cada gravação. Auditorias registram os atores e as transições. A preparação e a autorização são revalidadas no servidor dentro de transações.
+
+Novas rotas em `/api/admin/privacy-requests/<uuid>/`:
+
+| Método e sufixo | Acesso e resultado |
+| --- | --- |
+| `GET elegibilidade/` | Equipe com permissão de revisão ou execução; bloqueios e ações possíveis para o usuário atual. |
+| `POST autorizar/` | `users.execute_privacyrequest`; `{ "expected_version": N, "confirmation": "AUTORIZAR ENCERRAMENTO" }`. Registra autorização separada. |
+| `POST executar/` | `users.execute_privacyrequest`; `{ "expected_version": N, "confirmation": "DESATIVAR CONTA" }`. Cancela projetos futuros elegíveis e desativa a conta atomicamente. |
+| `POST reabrir-analise/` | `users.execute_privacyrequest`; `{ "expected_version": N, "confirmation": "REABRIR ANALISE" }`. Invalida a autorização corrente após conflito, preservando sua auditoria; exige nova preparação e autorização. |
+| `POST reativar/` | Superusuário distinto do titular; `{ "expected_version": N, "confirmation": "REATIVAR CONTA" }`. Reativa a conta sem restaurar projetos cancelados. |
+
+Respostas 403 indicam falta de permissão; 404, pedido ausente; 409, estado, versão ou vínculos conflitantes. Repetições idempotentes de autorização e execução não geram novos eventos. O registro do titular inclui `can_cancel`; o painel usa esse campo e uma mensagem pública segura. A rota administrativa só apresenta ações ativas quando a elegibilidade e a confirmação as permitem.
+
+**Limite operacional:** não existe provedor de notificação nem canal alternativo aprovado que comprove envio e entrega. `registrada` continua significando somente tentativa manual. Se um projeto futuro tiver participante confirmado ou pendente, inclusive sem e-mail válido, a autorização e a execução são bloqueadas. O fluxo pode concluir apenas pedidos sem comunicação necessária, sem inscrições futuras próprias ativas, sem projetos históricos de conclusão não verificada e sem conta privilegiada. Nenhum e-mail real é enviado. Não há mecanismo de marcação artificial de entrega.
+
+A desativação usa `is_active=False`, preserva os vínculos e incrementa `session_version`. Login, refresh e access JWT antigos deixam de funcionar; refresh tokens pendentes são colocados na blacklist. Uma reativação administrativa incrementa a versão novamente, sem revalidar tokens anteriores. Projetos futuros sem participantes podem ser cancelados coordenadamente; projetos históricos, inscrições, avaliações e registros de auditoria permanecem. A desativação **não é eliminação de dados**. Fundamento jurídico, prazos de retenção, anonimização e eventual eliminação dependem de decisão humana posterior.
 
 O SIGEO-PS é um projeto funcional em evolução, desenvolvido para fins acadêmicos e de portfólio. As principais funcionalidades de autenticação, projetos sociais, inscrições, geolocalização, avaliação, impacto social e IA já estão implementadas.
 

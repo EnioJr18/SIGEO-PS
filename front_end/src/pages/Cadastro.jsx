@@ -63,7 +63,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
         
         {/* Cabeçalho */}
         <div className="text-center mb-8">
-          <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">Criar conta</h2>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Criar conta</h1>
           <p className="text-slate-500 mt-2 text-sm">Cadastre-se para participar da rede SIGEO</p>
         </div>
 
@@ -94,8 +94,9 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
             />
             
             <div className="md:col-span-2">
-              <label className="block text-sm font-bold text-slate-700 mb-2">Tipo de conta</label>
+              <label htmlFor="cadastro-role" className="block text-sm font-bold text-slate-700 mb-2">Tipo de conta</label>
               <select
+                id="cadastro-role"
                 name="role" value={form.role} onChange={handleChange} required
                 className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-emerald-500 outline-none transition-all text-slate-700 bg-slate-50 focus:bg-white cursor-pointer"
               >
@@ -113,6 +114,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
               required
               placeholder="Crie uma senha"
               minLength={10}
+              aria-describedby={localError ? 'cadastro-error' : undefined}
               rightAction={(
                 <button
                   type="button"
@@ -138,6 +140,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
               required
               placeholder="Repita a senha"
               minLength={10}
+              aria-describedby={localError ? 'cadastro-error' : undefined}
               rightAction={(
                 <button
                   type="button"
@@ -159,7 +162,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
 
           {/* Avisos de Erro / Sucesso */}
           {(localError || registerError) && (
-            <div className="p-4 bg-red-50 border border-red-200 text-red-600 rounded-xl text-sm font-medium flex items-start gap-2" role="alert">
+            <div id="cadastro-error" className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-medium flex items-start gap-2" role="alert">
               <AlertTriangle aria-hidden="true" className="w-5 h-5 shrink-0" />
               {localError || registerError}
             </div>

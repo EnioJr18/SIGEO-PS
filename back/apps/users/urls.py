@@ -5,14 +5,17 @@ from .views import (
     RegisterView, UserPreferenceView, UserProfileView,
 )
 from sigeo_core.throttling import ScopedRateLimitMixin
+from .jwt_auth import ClosureAwareTokenObtainPairSerializer, ClosureAwareTokenRefreshSerializer
 
 
 class LoginView(ScopedRateLimitMixin, TokenObtainPairView):
+    serializer_class = ClosureAwareTokenObtainPairSerializer
     rate_limit_scope = "login"
     rate_limit_methods = {"POST"}
 
 
 class TokenRefreshRateLimitedView(ScopedRateLimitMixin, TokenRefreshView):
+    serializer_class = ClosureAwareTokenRefreshSerializer
     rate_limit_scope = "token_refresh"
     rate_limit_methods = {"POST"}
 

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -22,12 +23,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import EventMap from '../EventMap.jsx'; // Importando da pasta pai
+const EventMap = lazy(() => import('../EventMap.jsx'));
 import EventCard from '../components/events/EventCard.jsx';
 import Button from '../components/ui/Button.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import useDialogFocus from '../components/ui/useDialogFocus.js';
 import { getLinkComprovacao } from '../utils/eventos.js';
 
 const valueHighlights = [
@@ -66,6 +68,7 @@ export default function Home({
   canManageEvents = false,
 }) {
     const navigate = useNavigate();
+    const detailsRef = useDialogFocus(Boolean(eventoSelecionado), () => setEventoSelecionado(null));
     const linkComprovacao = getLinkComprovacao(eventoSelecionado);
   const inscricaoEventoSelecionado = minhasInscricoes.find(
     (inscricao) => String(inscricao.evento) === String(eventoSelecionado?.id)
@@ -117,7 +120,7 @@ export default function Home({
               <ArrowRight aria-hidden="true" className="w-5 h-5" />
               Ver projetos
             </Button>
-            <Button as="a" href="#mapa" variant="secondary" size="lg" className="bg-emerald-800/50 hover:bg-emerald-700/50 text-white border-emerald-500/30 shadow-sm backdrop-blur-sm">
+            <Button as="a" href="#mapa" variant="secondary" size="lg" className="border-emerald-200 shadow-sm">
               <Map aria-hidden="true" className="w-5 h-5" />
               Explorar mapa
             </Button>
@@ -154,7 +157,7 @@ export default function Home({
           
           <div className="bg-slate-200 rounded-3xl shadow-xl border border-slate-200 overflow-hidden h-[450px] md:h-[550px] lg:h-[650px] relative z-0">
             <div className="w-full h-full relative z-10">
-              <EventMap 
+              <Suspense fallback={<div className="flex h-full items-center justify-center" role="status"><LoadingState text="Preparando mapa..." /></div>}><EventMap
                 eventos={eventos} 
                 isLoading={isLoading} 
                 apiError={apiError} 
@@ -165,18 +168,18 @@ export default function Home({
                   setToastMessage(`Lendo detalhes: ${titulo}`);
                   const cardSelecionado = document.getElementById(`evento-card-${eventoId}`);
                   if (cardSelecionado) {
-                    cardSelecionado.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    cardSelecionado.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
                     cardSelecionado.style.transition = 'box-shadow 0.4s';
                     cardSelecionado.style.boxShadow = '0 0 0 5px rgba(59, 130, 246, 0.5)';
                     setTimeout(() => cardSelecionado.style.boxShadow = 'none', 1500);
                   } else {
-                    document.querySelector('#eventos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    document.querySelector('#eventos')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
                   }
                 }}
                 onParticipar={handleParticipar}
                 inscricoesConfirmadas={minhasInscricoes}
                 canParticipate={canParticipate}
-              />
+              /></Suspense>
             </div>
           </div>
         </div>
@@ -199,16 +202,12 @@ export default function Home({
           </div>
 
           <div className="flex overflow-x-auto pb-6 pt-2 -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 snap-x snap-mandatory" style={{ scrollbarWidth: 'none' }}>
-            {categories.map(({ value, label, icon: Icon, active }) => (
+            {categories.map(({ value, label, icon: Icon }) => (
               <button
                 key={value || 'todas'}
                 onClick={() => handleCategoryFilter(value)}
                 type="button"
-                className={`snap-start shrink-0 w-36 md:w-auto flex flex-col items-center justify-center p-5 rounded-2xl border shadow-sm hover:shadow-md hover:-translate-y-1 transition-all ${
-                  active
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300 hover:text-emerald-600'
-                }`}
+                className="snap-start shrink-0 w-36 md:w-auto flex flex-col items-center justify-center p-5 rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm transition-colors hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
               >
                 <Icon aria-hidden="true" className="w-6 h-6 mb-3" />
                 <span className="font-semibold text-sm text-center">{label}</span>
@@ -275,7 +274,7 @@ export default function Home({
       {/* ========================================= */}
       {eventoSelecionado && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" role="dialog" aria-modal="true" aria-labelledby="evento-detalhes-titulo">
+          <div ref={detailsRef} tabIndex="-1" className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90dvh]" role="dialog" aria-modal="true" aria-labelledby="evento-detalhes-titulo">
             
             {/* Cabeçalho do Modal */}
             <div className="flex justify-between items-center p-6 border-b border-slate-100 bg-slate-50">

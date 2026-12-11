@@ -2,6 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import { cancelClosureRequest, createClosureRequest, getClosureRequests } from '../../api.js';
 import { isCurrentSession, readSession } from '../../authSession.js';
 import Button from '../ui/Button.jsx';
+import { presentClosureRequest } from './closurePresentation.js';
+import { closurePanelErrorMessage, loadClosureList, refreshClosureAfterConflict } from './closurePanelFlow.js';
+
+export function ClosureRequestContent({ latest, loading, busy, onCancel, onSubmit }) {
+  const presentation = presentClosureRequest(latest);
+  return loading ? <p className="mt-4 text-sm text-slate-600">Consultando solicitação...</p> : (
+    <div className="mt-5 space-y-4">
+      {latest && (
+        <p className="text-sm text-slate-800" role="status">
+          Estado: <strong>{presentation.label}</strong>.
+          {' '}Registrada em {new Date(latest.requested_at).toLocaleString('pt-BR')}.
+        </p>
+      )}
+      {latest && <p className="text-sm text-slate-700">{presentation.message}</p>}
+      {presentation.canCancel ? (
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
+          Cancelar solicitação
+        </Button>
+      ) : presentation.canRequest ? (
+        <Button type="button" variant="secondary" onClick={onSubmit} disabled={busy}>
+          Solicitar encerramento
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 export default function ClosureRequestPanel() {
   const [requests, setRequests] = useState([]);
@@ -23,10 +49,10 @@ export default function ClosureRequestPanel() {
       }
       setLoading(true);
       try {
-        const data = await getClosureRequests();
-        if (current && isCurrentSession(session)) setRequests(Array.isArray(data) ? data : []);
+        const data = await loadClosureList(getClosureRequests);
+        if (current && isCurrentSession(session)) setRequests(data);
       } catch (error) {
-        if (current && isCurrentSession(session)) setMessage({ type: 'error', text: error.message || 'Não foi possível consultar sua solicitação.' });
+        if (current && isCurrentSession(session)) setMessage({ type: 'error', text: closurePanelErrorMessage(error, 'load') });
       } finally {
         if (current && isCurrentSession(session)) setLoading(false);
       }
@@ -52,7 +78,7 @@ export default function ClosureRequestPanel() {
         setMessage({ type: 'success', text: 'Solicitação registrada para análise.' });
       }
     } catch (error) {
-      if (isCurrentSession(session)) setMessage({ type: 'error', text: error.message || 'Não foi possível registrar a solicitação.' });
+      if (isCurrentSession(session)) setMessage({ type: 'error', text: closurePanelErrorMessage(error, 'create') });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -72,7 +98,11 @@ export default function ClosureRequestPanel() {
         setMessage({ type: 'success', text: 'Solicitação cancelada. Sua conta permanece ativa.' });
       }
     } catch (error) {
-      if (isCurrentSession(session)) setMessage({ type: 'error', text: error.message || 'Não foi possível cancelar a solicitação.' });
+      if (isCurrentSession(session)) {
+        setMessage({ type: 'error', text: closurePanelErrorMessage(error, 'cancel') });
+        const updated = await refreshClosureAfterConflict(error, getClosureRequests, () => isCurrentSession(session));
+        if (updated !== null && isCurrentSession(session)) setRequests(updated);
+      }
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -85,25 +115,7 @@ export default function ClosureRequestPanel() {
       <p className="mt-2 text-sm text-slate-700">
         Você pode solicitar análise para encerrar sua conta. O pedido não desativa seu acesso, cancela inscrições ou exclui dados.
       </p>
-      {loading ? <p className="mt-4 text-sm text-slate-600">Consultando solicitação...</p> : (
-        <div className="mt-5 space-y-4">
-          {latest && (
-            <p className="text-sm text-slate-800" role="status">
-              Estado: <strong>{latest.status === 'solicitada' ? 'Solicitada para análise' : 'Cancelada'}</strong>.
-              {' '}Registrada em {new Date(latest.requested_at).toLocaleString('pt-BR')}.
-            </p>
-          )}
-          {latest?.status === 'solicitada' ? (
-            <Button type="button" variant="secondary" onClick={cancel} disabled={busy}>
-              Cancelar solicitação
-            </Button>
-          ) : (
-            <Button type="button" variant="secondary" onClick={submit} disabled={busy}>
-              Solicitar encerramento
-            </Button>
-          )}
-        </div>
-      )}
+      <ClosureRequestContent latest={latest} loading={loading} busy={busy} onCancel={cancel} onSubmit={submit} />
       {message.text && (
         <p className={`mt-4 text-sm ${message.type === 'error' ? 'text-red-700' : 'text-emerald-800'}`} role="alert" aria-live="polite">
           {message.text}

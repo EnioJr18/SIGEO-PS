@@ -6,6 +6,7 @@ import Button from '../components/ui/Button.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import useDialogFocus from '../components/ui/useDialogFocus.js';
 import RecomendacoesParticipante from '../components/recommendations/RecomendacoesParticipante.jsx';
 import { getLinkComprovacao } from '../utils/eventos.js';
 
@@ -24,6 +25,7 @@ const categoryOptions = [
 export default function Projetos({ eventos, handleParticipar, minhasInscricoes = [], canParticipate = false, isLoading = false, authStatus, userRole, recommendationsVersion }) {
   // Estado local para controlar o Modal nesta página
   const [eventoSelecionado, setEventoSelecionado] = useState(null);
+  const detailsRef = useDialogFocus(Boolean(eventoSelecionado), () => setEventoSelecionado(null));
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const hasActiveFilters = Boolean(searchTerm.trim() || selectedCategory);
@@ -59,7 +61,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
         
         {/* Cabeçalho da Página */}
         <div className="mb-10 text-center">
-          <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 border border-blue-100 px-4 py-2 text-sm font-bold text-blue-700 mb-5">
+          <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-100 px-4 py-2 text-sm font-bold text-emerald-800 mb-5">
             <Search aria-hidden="true" className="w-4 h-4" />
             Busca local por nome, descrição ou local
           </span>
@@ -90,7 +92,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
               placeholder="Buscar por nome, descrição ou local..."
-              inputClassName="rounded-2xl focus:border-blue-500 focus:ring-blue-500"
+              inputClassName="rounded-2xl focus:border-emerald-600 focus:ring-emerald-600"
               aria-label="Buscar projetos por nome, descrição ou local"
             />
 
@@ -100,7 +102,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
               <select
                 value={selectedCategory}
                 onChange={(event) => setSelectedCategory(event.target.value)}
-                className="w-full appearance-none rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-12 pr-4 text-slate-700 outline-none transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500"
+                className="w-full appearance-none rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-12 pr-4 text-slate-700 outline-none transition-colors focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                 aria-label="Filtrar projetos por categoria"
               >
                 {categoryOptions.map((option) => (
@@ -185,7 +187,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
       {/* ========================================= */}
       {eventoSelecionado && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" role="dialog" aria-modal="true" aria-labelledby="projeto-detalhes-titulo">
+          <div ref={detailsRef} tabIndex="-1" className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90dvh]" role="dialog" aria-modal="true" aria-labelledby="projeto-detalhes-titulo">
             
             <div className="flex justify-between items-center p-6 border-b border-slate-100 bg-slate-50">
               <span className="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">

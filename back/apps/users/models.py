@@ -23,6 +23,7 @@ class CustomUser(AbstractUser):
         choices=ROLE_CHOICES, 
         default='comum'
     )
+    session_version = models.PositiveIntegerField(default=0, editable=False)
 
 
 class UserPreference(models.Model):
@@ -99,6 +100,12 @@ class UserPreference(models.Model):
 class PrivacyRequest(models.Model):
     class Status(models.TextChoices):
         REQUESTED = "solicitada", "Solicitada"
+        IN_REVIEW = "em_analise", "Em análise"
+        SUSPENDED = "suspensa", "Suspensa"
+        AUTHORIZED = "autorizada", "Execução autorizada"
+        COMPLETED = "concluida", "Conta desativada"
+        REACTIVATED = "reativada", "Conta reativada"
+        DENIED = "indeferida", "Indeferida"
         CANCELLED = "cancelada", "Cancelada"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -108,16 +115,21 @@ class PrivacyRequest(models.Model):
         related_name="closure_requests",
     )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.REQUESTED)
+    public_reason_code = models.CharField(max_length=40, blank=True, default="")
     requested_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     version = models.PositiveIntegerField(default=1)
 
     class Meta:
         ordering = ["-requested_at", "-id"]
+        permissions = [
+            ("review_privacyrequest", "Pode analisar solicitações de encerramento"),
+            ("execute_privacyrequest", "Pode executar operações autorizadas de encerramento"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["subject"],
-                condition=Q(status="solicitada"),
+                condition=Q(status__in=("solicitada", "em_analise", "suspensa", "autorizada")),
                 name="unique_open_privacy_request_per_user",
             ),
         ]
@@ -130,6 +142,16 @@ class PrivacyRequestEvent(models.Model):
         PRIVACY = "privacy", "Privacidade"
         OTHER = "other", "Outro motivo estruturado"
         SUBJECT_CANCEL = "subject_cancel", "Cancelamento pelo titular"
+        REVIEW_STARTED = "review_started", "Análise iniciada"
+        OPERATIONAL_PENDING = "operational_pending", "Pendência operacional"
+        INFORMATION_PENDING = "information_pending", "Pendência de informação"
+        REVIEW_RESUMED = "review_resumed", "Análise retomada"
+        EXECUTION_AUTHORIZED = "execution_authorized", "Execução autorizada"
+        EXECUTION_COMPLETED = "execution_completed", "Conta desativada"
+        ACCOUNT_REACTIVATED = "account_reactivated", "Conta reativada administrativamente"
+        AUTHORIZATION_RESET = "authorization_reset", "Autorização devolvida para análise"
+        REJECTION_UNVERIFIED = "rejection_unverified", "Requisitos não confirmados"
+        REJECTION_OPERATIONAL = "rejection_operational", "Pendência operacional não resolvida"
 
     request = models.ForeignKey(
         PrivacyRequest,
@@ -145,6 +167,92 @@ class PrivacyRequestEvent(models.Model):
     next_status = models.CharField(max_length=20, choices=PrivacyRequest.Status.choices)
     created_at = models.DateTimeField(auto_now_add=True)
     reason_code = models.CharField(max_length=32, choices=Reason.choices)
+    version = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+class ClosurePreparation(models.Model):
+    """Immutable evidence that an authorized reviewer inspected a snapshot."""
+
+    request = models.ForeignKey(PrivacyRequest, on_delete=models.PROTECT, related_name="preparations")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    request_version = models.PositiveIntegerField()
+    snapshot_fingerprint = models.CharField(max_length=64)
+    snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["request", "request_version", "snapshot_fingerprint"],
+                name="unique_closure_preparation_snapshot",
+            ),
+        ]
+
+
+class ClosureCommunication(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pendente", "Pendente"
+        REGISTERED = "registrada", "Tentativa registrada"
+        FAILED = "falha", "Falha registrada"
+        IMPOSSIBLE = "impossivel", "Contato indisponível"
+
+    preparation = models.ForeignKey(ClosurePreparation, on_delete=models.PROTECT, related_name="communications")
+    enrollment = models.ForeignKey("events.Inscricao", on_delete=models.PROTECT)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    reason_code = models.CharField(max_length=32, blank=True, default="")
+    version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["enrollment_id", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["preparation", "enrollment"], name="unique_closure_communication_enrollment"),
+        ]
+
+
+class ClosureCommunicationEvent(models.Model):
+    communication = models.ForeignKey(ClosureCommunication, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    previous_status = models.CharField(max_length=16, blank=True)
+    next_status = models.CharField(max_length=16, choices=ClosureCommunication.Status.choices)
+    reason_code = models.CharField(max_length=32)
+    version = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+class ClosureCancellationAuthorization(models.Model):
+    """Durable approval bound to one reviewed preparation and request version."""
+
+    request = models.ForeignKey(PrivacyRequest, on_delete=models.PROTECT)
+    preparation = models.ForeignKey(ClosurePreparation, on_delete=models.PROTECT)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    request_version = models.PositiveIntegerField()
+    communication_verified = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["request", "request_version"], name="unique_closure_cancellation_authorization"),
+        ]
+
+
+class ClosureProjectCancellation(models.Model):
+    request = models.ForeignKey(PrivacyRequest, on_delete=models.PROTECT, related_name="project_cancellations")
+    project = models.ForeignKey("events.EventoSocial", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    request_version = models.PositiveIntegerField()
+    confirmed_count = models.PositiveIntegerField()
+    pending_count = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["request", "project"], name="unique_closure_project_cancellation"),
+        ]

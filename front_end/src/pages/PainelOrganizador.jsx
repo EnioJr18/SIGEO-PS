@@ -190,11 +190,11 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
                     </div>
 
                     {/* Botões de Ação */}
-                    <div className="col-span-12 md:col-span-4 flex items-center gap-2 mt-4 md:mt-0 justify-start md:justify-center">
+                    <div className="col-span-12 md:col-span-4 flex flex-wrap items-center gap-2 mt-4 md:mt-0 justify-start md:justify-center">
                       <Button
                         onClick={() => navigate(`/painel/lista/${eventoId}`)}
                         size="sm"
-                        className="flex-1 md:flex-none bg-slate-900 hover:bg-slate-800"
+                        className="flex-1 min-w-28 md:flex-none bg-slate-900 hover:bg-slate-800"
                       >
                         <Users aria-hidden="true" className="w-3.5 h-3.5" />
                         Ver inscritos
@@ -203,7 +203,7 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
                         onClick={() => navigate(`/editar-evento/${eventoId}`)}
                         variant="secondary"
                         size="sm"
-                        className="flex-1 md:flex-none"
+                        className="flex-1 min-w-24 md:flex-none"
                       >
                         <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                         Editar

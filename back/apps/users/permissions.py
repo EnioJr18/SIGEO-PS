@@ -11,6 +11,32 @@ class IsCommonParticipant(BasePermission):
         return bool(user and user.is_authenticated and user.role == "comum")
 
 
+class CanReviewPrivacyRequest(BasePermission):
+    message = "A análise de solicitações exige permissão específica."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_staff and user.has_perm("users.review_privacyrequest"))
+
+
+class CanExecutePrivacyRequest(BasePermission):
+    message = "A execução exige permissão específica."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_staff and user.has_perm("users.execute_privacyrequest"))
+
+
+class CanInspectPrivacyRequest(BasePermission):
+    message = "A consulta exige permissão de análise ou execução."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_staff and (
+            user.has_perm("users.review_privacyrequest") or user.has_perm("users.execute_privacyrequest")
+        ))
+
+
 class IsOrganizerOrAdmin(BasePermission):
     """Allows authenticated organizers and application admins."""
 

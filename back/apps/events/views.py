@@ -14,7 +14,7 @@ from .serializers import (
 )
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 import math
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
@@ -76,7 +76,11 @@ class EventoSocialListCreateView(ScopedRateLimitMixin, generics.ListCreateAPIVie
     rate_limit_scope = "event_write"
     rate_limit_methods = {"POST"}
 
+    @transaction.atomic
     def perform_create(self, serializer):
+        owner = get_user_model().objects.select_for_update().get(pk=self.request.user.pk)
+        if not owner.is_active:
+            raise PermissionDenied("Conta desativada.")
         serializer.save(organizador=self.request.user)
 
     def get_queryset(self):
@@ -242,7 +246,10 @@ class AvaliarEventoView(ScopedRateLimitMixin, APIView):
     permission_classes = [IsCommonParticipant]
     rate_limit_scope = "evaluation"
 
+    @transaction.atomic
     def post(self, request, evento_id):
+        if not get_user_model().objects.select_for_update().get(pk=request.user.pk).is_active:
+            raise PermissionDenied("Conta desativada.")
         evento = get_object_or_404(EventoSocial, id=evento_id)
 
         participou = Inscricao.objects.filter(

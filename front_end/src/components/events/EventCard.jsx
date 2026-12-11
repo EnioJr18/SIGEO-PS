@@ -28,13 +28,13 @@ export default function EventCard({ evento, onDetails, tone = 'emerald', childre
   return (
     <article
       id={`evento-card-${evento.id}`}
-      className="bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-xl border border-slate-100 transition-all duration-300 group flex flex-col h-full hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className="bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-lg border border-slate-200 transition-all duration-300 group flex flex-col h-full hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
       <div className={`relative h-36 sm:h-40 p-4 flex items-start justify-between bg-gradient-to-br ${gradient}`}>
         <div className="rounded-2xl bg-white/15 border border-white/20 p-3 text-white shadow-sm">
           <Calendar aria-hidden="true" className="w-5 h-5" />
         </div>
-        <span className="bg-white/90 backdrop-blur-sm text-slate-800 text-xs font-bold px-3 py-1.5 rounded-full uppercase tracking-wider shadow-sm max-w-[70%] truncate">
+        <span className="bg-white/95 text-slate-800 text-xs font-bold px-3 py-1.5 rounded-full uppercase tracking-wider shadow-sm max-w-[75%] text-right leading-4 break-words">
           {evento.categoria || 'Geral'}
         </span>
       </div>
@@ -50,18 +50,18 @@ export default function EventCard({ evento, onDetails, tone = 'emerald', childre
         </div>
 
         <div className="mt-auto pt-4 border-t border-slate-100 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-500">
+          <div className="grid grid-cols-1 gap-2 text-sm text-slate-600">
             <span className="flex items-center gap-1.5 min-w-0">
               <Calendar aria-hidden="true" className="w-4 h-4 shrink-0 text-slate-400" />
-              <span className="truncate">{formatEventDate(evento.data_hora)}</span>
+              <span>{formatEventDate(evento.data_hora)}</span>
             </span>
             <span className="flex items-center gap-1.5 min-w-0">
               <MapPin aria-hidden="true" className="w-4 h-4 shrink-0 text-slate-400" />
-              <span className="truncate">{evento.cidade || evento.endereco || 'Local a definir'}</span>
+              <span className="break-words">{evento.cidade || evento.endereco || 'Local a definir'}</span>
             </span>
             <span className="flex items-center gap-1.5 min-w-0">
               <Users aria-hidden="true" className="w-4 h-4 shrink-0 text-slate-400" />
-              <span className="truncate">{vagasLabel}</span>
+              <span>{vagasLabel}</span>
             </span>
           </div>
 

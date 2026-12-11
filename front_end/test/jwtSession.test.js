@@ -51,6 +51,30 @@ test('login uses the existing endpoint without sending an old access token', asy
   assert.equal([...values.values()].includes('test-only'), false);
 });
 
+test('login never displays a Django HTML traceback or server internals', async () => {
+  globalThis.fetch = async () => new Response('<!DOCTYPE html><html><body>ProgrammingError: session_version</body></html>', {
+    status: 500,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+  await assert.rejects(
+    api.loginUser({ username: 'participant', password: 'test-only' }),
+    (error) => error.status === 500
+      && error.message === 'Erro interno no servidor. Tente novamente em instantes.'
+      && error.data === null,
+  );
+});
+
+test('non-JSON validation pages are not exposed as error messages', async () => {
+  globalThis.fetch = async () => new Response('<html><body>Debug details</body></html>', {
+    status: 400,
+    headers: { 'Content-Type': 'text/html' },
+  });
+  await assert.rejects(
+    api.loginUser({ username: 'participant', password: 'test-only' }),
+    (error) => error.status === 400 && error.message === 'Requisição inválida. Verifique os campos enviados.',
+  );
+});
+
 test('login stores both tokens and a valid access is sent unchanged', async () => {
   const id = session.saveLoginSession({ access: 'access-a', refresh: 'refresh-a' });
   assert.equal(session.readSession().id, id);

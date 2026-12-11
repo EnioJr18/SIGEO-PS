@@ -3,6 +3,10 @@ from uuid import uuid4
 
 from .settings import *  # noqa: F403
 
+# Test-only signing material meets HS256's minimum length without using a real secret.
+SECRET_KEY = "sigeo-isolated-test-signing-key-2026-only"
+SIMPLE_JWT["SIGNING_KEY"] = SECRET_KEY  # noqa: F405
+
 
 if MODE != "test":  # noqa: F405
     raise ImproperlyConfigured("Use DJANGO_SETTINGS_MODULE=sigeo_core.test_settings para os testes.")  # noqa: F405
