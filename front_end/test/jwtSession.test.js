@@ -85,6 +85,24 @@ test('login stores both tokens and a valid access is sent unchanged', async () =
   assert.deepEqual(await api.getProfile(), { id: 1 });
 });
 
+test('password change sends credentials only to the authenticated endpoint', async () => {
+  session.saveLoginSession({ access: 'access-a', refresh: 'refresh-a' });
+  globalThis.fetch = async (url, options) => {
+    assert.ok(url.endsWith('/users/password/change/'));
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, 'Bearer access-a');
+    assert.deepEqual(JSON.parse(options.body), {
+      current_password: 'old-value', new_password: 'new-value', confirm_password: 'new-value',
+    });
+    return new Response(null, { status: 204 });
+  };
+  assert.equal(await api.changePassword({
+    current_password: 'old-value', new_password: 'new-value', confirm_password: 'new-value',
+  }), null);
+  assert.equal([...values.values()].includes('old-value'), false);
+  assert.equal([...values.values()].includes('new-value'), false);
+});
+
 test('expired access refreshes once, rotates refresh, and retries the original request', async () => {
   session.saveLoginSession({ access: 'old', refresh: 'old-refresh' });
   const calls = [];

@@ -351,6 +351,7 @@ PostgreSQL, Redis, Django e Vite são publicados pelo Compose em `127.0.0.1`. O 
 ### Render
 
 - Configure `SIGEO_ENV=production`, `DEBUG=False`, `DATABASE_URL` com PostGIS e TLS conforme o provedor, e `REDIS_URL` em instância privada de produção. Configure `SECRET_KEY` forte e exclusiva, com pelo menos 50 caracteres. A chave também assina JWTs, então planeje separadamente qualquer rotação.
+- O serviço Docker deve usar `back/Dockerfile` com o diretório `back` como contexto. A imagem coleta os estáticos do Django Admin durante o build; o Gunicorn escuta a variável `PORT` do Render (padrão local 10000). Configure o health check como `GET /api/health/`: ele retorna 200 somente quando PostgreSQL e Redis respondem, ou 503 sem detalhes internos. Não inclua migrations no build ou no comando automático de inicialização.
 - Configure `ALLOWED_HOSTS` com os hosts reais do backend, separados por vírgula, sem esquema, porta ou wildcard. Em `CORS_ALLOWED_ORIGINS`, informe as origens HTTPS do frontend autorizado. Use `CSRF_TRUSTED_ORIGINS` apenas se houver envio de formulários de origens confiáveis fora da origem do backend.
 - O modo de produção ativa cookies seguros para sessão e CSRF, incluindo o Django Admin. O redirecionamento HTTPS fica ativo por padrão. Configure `SIGEO_TRUST_PROXY_HTTPS=true` somente após confirmar que a borda confiável controla `X-Forwarded-Proto` e que clientes não alcançam diretamente o Gunicorn. Valide que não há loops de redirecionamento.
 - `SECURE_HSTS_SECONDS` começa em zero. Após validar TLS e encaminhamento no ambiente de implantação, comece com um período curto, por exemplo 300 segundos, e aumente gradualmente. `includeSubDomains` e `preload` ficam desativados. O `check --deploy` pode recomendar um prazo maior ou essas opções.
@@ -361,6 +362,8 @@ PostgreSQL, Redis, Django e Vite são publicados pelo Compose em `127.0.0.1`. O 
 Configure `VITE_API_URL` com o endereço público HTTPS da API, incluindo o prefixo `/api`, em cada ambiente de build. Exemplo fictício `https://api.example.invalid/api`. O build falha se a variável estiver ausente ou inválida. Origens de preview que precisem da API devem ser autorizadas explicitamente no backend.
 
 Importante: não versionar valores reais de `.env`, chaves Gemini, credenciais de banco ou segredos de produção.
+
+O plano de atualização da `main` para a evolução 2.0, incluindo backup, ensaio de migrations e critérios de liberação, está em [PREMERGE_AUDITORIA.md](PREMERGE_AUDITORIA.md). A execução remota exige revisão das configurações publicadas e aprovação operacional; este documento não autoriza migrar o Neon.
 
 ## Rotas principais da API
 
@@ -479,7 +482,7 @@ O organizador continua vendo `id`, evento, título e data do evento, nome ou nom
 | `POST` | `/api/ai/sugerir-descricao-evento/` | Sugere ou melhora a descrição de um projeto social | Protegido |
 | `POST` | `/api/ai/explicar-recomendacao/` | Explica compatibilidade já calculada pelo backend | Participante autenticado com personalização ativa |
 
-O chatbot informa que mensagens e histórico recente podem ser enviados ao Gemini. O autocomplete informa que o texto de busca é enviado ao Nominatim; o mapa informa que carrega imagens do OpenStreetMap e que a área exibida após uso do GPS é consultada nesse serviço. São avisos técnicos contextuais, sem afirmar retenção, transferência internacional ou base legal ainda não verificadas. Cadastro e preferências também exibem avisos factuais; não há links para políticas inexistentes.
+O chatbot informa que mensagens e histórico recente podem ser enviados ao Gemini. O autocomplete informa que o texto de busca é enviado ao Nominatim; o mapa informa que carrega imagens do OpenStreetMap e que a área exibida após uso do GPS é consultada nesse serviço. São avisos técnicos contextuais, sem afirmar retenção, transferência internacional ou base legal ainda não verificadas. Cadastro e preferências também exibem avisos factuais. Os links de privacidade e termos apontam para rascunhos explicitamente identificados, ainda sem aprovação jurídica ou aceite versionado.
 
 ## Decisões pendentes de minimização
 

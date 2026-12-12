@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { getPerfil, updatePerfil } from '../api';
 import { accountDeletionErrorMessage, deleteAccountAndClearSession } from '../accountDeletion.js';
@@ -8,6 +9,7 @@ import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import PreferenciasParticipante from '../components/preferences/PreferenciasParticipante.jsx';
 import ClosureRequestPanel from '../components/account/ClosureRequestPanel.jsx';
+import PasswordChangeForm from '../components/account/PasswordChangeForm.jsx';
 
 export default function Perfil() {
   const [loading, setLoading] = useState(true);
@@ -87,7 +89,7 @@ export default function Perfil() {
             <UserRound aria-hidden="true" className="w-4 h-4" />
             Minha conta
           </span>
-          <h1 className="text-3xl md:text-4xl font-extrabold mb-2">Configurações da Conta</h1>
+          <h1 className="text-3xl md:text-4xl font-extrabold mb-2">Perfil e configurações</h1>
           <p className="text-emerald-100 text-lg max-w-2xl">Gerencie suas informações pessoais e credenciais de acesso.</p>
         </div>
 
@@ -102,7 +104,7 @@ export default function Perfil() {
 
         <div className="space-y-8">
           {/* Cartão de Edição */}
-          <div className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm">
+          <section id="informacoes" className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm">
             <div className="flex items-start gap-4 mb-6">
               <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
                 <ShieldCheck aria-hidden="true" className="w-5 h-5" />
@@ -138,11 +140,14 @@ export default function Perfil() {
                 </Button>
               </div>
             </form>
-          </div>
+          </section>
 
-          {perfil.role === 'comum' && <PreferenciasParticipante />}
+          <PasswordChangeForm />
 
-          <ClosureRequestPanel />
+          {perfil.role === 'comum' && <section id="preferencias" aria-label="Preferências de participação"><PreferenciasParticipante /></section>}
+
+          <section id="encerramento" aria-label="Privacidade e encerramento"><ClosureRequestPanel /></section>
+          <p className="text-sm text-slate-600">Documentos em revisão: <Link className="font-semibold text-blue-700 underline" to="/privacidade">Privacidade</Link> e <Link className="font-semibold text-blue-700 underline" to="/termos">Termos de Serviço</Link>.</p>
 
           {/* Zona de Perigo (LGPD) */}
           <div className="bg-red-50 border border-red-200 p-6 md:p-8 rounded-3xl">

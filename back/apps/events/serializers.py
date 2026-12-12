@@ -2,7 +2,7 @@ from django.contrib.gis.geos import Point
 from django.db import transaction
 from rest_framework import serializers
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
-from .services import inscrever_participante
+from .services import inscrever_participante, pode_avaliar_inscricao
 from .geocoding import search_nominatim
 from sigeo_core.normalization import normalize_string_list
 
@@ -161,10 +161,11 @@ class InscricaoSerializer(serializers.ModelSerializer):
 
     evento_titulo = serializers.CharField(source='evento.titulo', read_only=True)
     evento_data = serializers.DateTimeField(source='evento.data_hora', read_only=True)
+    pode_avaliar = serializers.SerializerMethodField()
 
     class Meta:
         model = Inscricao
-        fields = ['id', 'evento', 'evento_titulo', 'evento_data', 'participante', 'participante_nome', 'participante_email', 'status', 'motivo_cancelamento', 'data_inscricao']
+        fields = ['id', 'evento', 'evento_titulo', 'evento_data', 'participante', 'participante_nome', 'participante_email', 'status', 'motivo_cancelamento', 'data_inscricao', 'pode_avaliar']
         read_only_fields = ['status', 'motivo_cancelamento', 'data_inscricao']
         
         validators = []
@@ -175,6 +176,10 @@ class InscricaoSerializer(serializers.ModelSerializer):
 
     def get_participante_email(self, obj):
         return obj.participante.email or "E-mail não cadastrado"
+
+    def get_pode_avaliar(self, obj):
+        request = self.context.get('request')
+        return bool(request and request.user.pk == obj.participante_id and pode_avaliar_inscricao(obj))
 
     def create(self, validated_data):
         return inscrever_participante(
@@ -193,6 +198,9 @@ class AvaliacaoEventoSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'evento', 'criado_em', 'atualizado_em']
 
     def validate_nota(self, value):
+        raw_value = self.initial_data.get('nota')
+        if type(raw_value) is not int:
+            raise serializers.ValidationError('A nota deve ser um número inteiro de 1 a 5.')
         if value < 1 or value > 5:
             raise serializers.ValidationError('A nota deve estar entre 1 e 5.')
         return value

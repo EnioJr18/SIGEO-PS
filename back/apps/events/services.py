@@ -11,6 +11,15 @@ PENDENTE = "pendente"
 CANCELADA = "cancelada"
 
 
+def pode_avaliar_inscricao(inscricao, *, agora=None):
+    evento = inscricao.evento
+    return (
+        inscricao.status == CONFIRMADA
+        and not evento.cancelado
+        and evento.data_hora < (agora or timezone.now())
+    )
+
+
 def _validar_participante(participante):
     if not participante.is_authenticated or participante.role != "comum":
         raise PermissionDenied("Somente participantes podem gerenciar inscrições.")

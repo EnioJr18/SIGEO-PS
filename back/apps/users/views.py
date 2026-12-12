@@ -18,6 +18,7 @@ from .serializers import (
     UserProfileSerializer,
     ClosureRequestInputSerializer,
     PrivacyRequestSerializer,
+    PasswordChangeSerializer,
 )
 from .closure import cancel_closure, request_closure
 from apps.users.permissions import IsCommonParticipant
@@ -56,6 +57,21 @@ class PerfilView(generics.RetrieveAPIView):
 
     def get_object(self):
         return self.request.user
+
+class PasswordChangeView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    rate_limit_scope = 'profile_write'
+    rate_limit_methods = {'POST'}
+
+    @transaction.atomic
+    def post(self, request):
+        user = get_object_or_404(CustomUser.objects.select_for_update(), pk=request.user.pk)
+        serializer = PasswordChangeSerializer(data=request.data, context={'user': user})
+        serializer.is_valid(raise_exception=True)
+        user.set_password(serializer.validated_data['new_password'])
+        user.session_version += 1
+        user.save(update_fields=['password', 'session_version'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 class UserProfileView(ScopedRateLimitMixin, generics.RetrieveUpdateDestroyAPIView):
     serializer_class = UserProfileSerializer

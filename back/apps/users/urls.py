@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from .views import (
-    ClosureRequestCancelView, ClosureRequestView, LogoutView, PerfilView,
+    ClosureRequestCancelView, ClosureRequestView, LogoutView, PerfilView, PasswordChangeView,
     RegisterView, UserPreferenceView, UserProfileView,
 )
 from sigeo_core.throttling import ScopedRateLimitMixin
@@ -24,6 +24,7 @@ urlpatterns = [
     path('login/', LoginView.as_view(), name='login'),
     path('token/refresh/', TokenRefreshRateLimitedView.as_view(), name='token_refresh'),
     path('logout/', LogoutView.as_view(), name='logout'),
+    path('password/change/', PasswordChangeView.as_view(), name='password-change'),
     
     # 👇 ATUALIZAMOS AQUI PARA A VIEW NOVA (A Mágica do DRF)
     path('perfil/', UserProfileView.as_view(), name='perfil'),

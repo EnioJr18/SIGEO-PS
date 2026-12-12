@@ -304,6 +304,13 @@ export const updatePerfil = async (dados) => {
   });
 };
 
+export const changePassword = async (payload) => request('/users/password/change/', {
+  method: 'POST',
+  body: JSON.stringify(payload),
+});
+
+export const getMinhasAvaliacoes = async () => request('/eventos/minhas-avaliacoes/', { cache: 'no-store' });
+
 // Exclui a conta permanentemente
 export const deletePerfil = async () => {
   await request('/users/perfil/', {

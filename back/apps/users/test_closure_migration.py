@@ -6,6 +6,22 @@ from apps.users.models import PrivacyRequest, PrivacyRequestEvent
 
 
 class ClosureMigrationCompatibilityTests(TransactionTestCase):
+    def test_0007_rolls_back_and_reapplies_in_test_database(self):
+        self.assertEqual(connection.settings_dict['NAME'], 'sigeo_ps_test')
+        before = ('users', '0006_alter_privacyrequest_options_closurecommunication_and_more')
+        executor = MigrationExecutor(connection)
+        executor.migrate([before])
+        try:
+            with connection.cursor() as cursor:
+                columns = connection.introspection.get_table_description(cursor, 'users_customuser')
+            self.assertNotIn('session_version', [column.name for column in columns])
+        finally:
+            MigrationExecutor(connection).migrate(executor.loader.graph.leaf_nodes())
+
+        with connection.cursor() as cursor:
+            columns = connection.introspection.get_table_description(cursor, 'users_customuser')
+        self.assertIn('session_version', [column.name for column in columns])
+
     def test_0005_preserves_0004_rows_and_expands_open_uniqueness(self):
         self.assertEqual(connection.settings_dict["NAME"], "sigeo_ps_test")
         before = ("users", "0004_privacyrequest_privacyrequestevent_and_more")

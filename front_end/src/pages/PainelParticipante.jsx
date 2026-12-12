@@ -1,13 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Calendar, CalendarDays, CalendarX, CheckCircle, Clock3, History, Settings, Sprout, Star } from 'lucide-react';
-import { avaliarEvento, cancelarInscricao, getPerfil, updatePerfil, getMinhasInscricoes } from '../api';
-import { accountDeletionErrorMessage, deleteAccountAndClearSession } from '../accountDeletion.js';
+import { avaliarEvento, cancelarInscricao, getMinhasAvaliacoes, getMinhasInscricoes } from '../api';
 import Button from '../components/ui/Button.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
-import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import useDialogFocus from '../components/ui/useDialogFocus.js';
 
 const statusStyles = {
   confirmada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -52,7 +51,6 @@ function StatusBadge({ status }) {
 }
 
 export default function PainelParticipante() {
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('agenda');
   const [loading, setLoading] = useState(true);
   const [mensagem, setMensagem] = useState({ tipo: '', texto: '' });
@@ -62,27 +60,31 @@ export default function PainelParticipante() {
   const [nota, setNota] = useState(5);
   const [comentario, setComentario] = useState('');
   const [isSubmittingAvaliacao, setIsSubmittingAvaliacao] = useState(false);
-  const [avaliacoesEnviadas, setAvaliacoesEnviadas] = useState(() => new Set());
+  const [avaliacaoErro, setAvaliacaoErro] = useState('');
+  const [avaliacoes, setAvaliacoes] = useState({});
+  const dialogRef = useDialogFocus(Boolean(avaliacaoEvento), () => {
+    if (!isSubmittingAvaliacao) setAvaliacaoEvento(null);
+  });
 
   // Estados dos dados
-  const [perfil, setPerfil] = useState({ first_name: '', email: '' });
   const [agenda, setAgenda] = useState([]);
   const [historico, setHistorico] = useState([]);
 
   const carregarDados = async () => {
     try {
       // Busca os dados do perfil e das inscrições ao mesmo tempo
-      const [dadosPerfil, dadosInscricoes] = await Promise.all([
-        getPerfil(),
-        getMinhasInscricoes()
+      const [inscricoesResult, avaliacoesResult] = await Promise.allSettled([
+        getMinhasInscricoes(),
+        getMinhasAvaliacoes(),
       ]);
+      if (inscricoesResult.status === 'rejected') throw inscricoesResult.reason;
+      if (avaliacoesResult.status === 'fulfilled') {
+        setAvaliacoes(Object.fromEntries(avaliacoesResult.value.map((avaliacao) => [avaliacao.evento, avaliacao])));
+      } else {
+        setMensagem({ tipo: 'erro', texto: 'Agenda carregada, mas não foi possível consultar suas avaliações.' });
+      }
 
-      setPerfil({
-        first_name: dadosPerfil.first_name || '',
-        email: dadosPerfil.email || ''
-      });
-
-      const { futuras, passadas } = separarInscricoes(dadosInscricoes);
+      const { futuras, passadas } = separarInscricoes(inscricoesResult.value);
       setAgenda(futuras);
       setHistorico(passadas);
     } catch (error) {
@@ -91,42 +93,6 @@ export default function PainelParticipante() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handlePerfilChange = (e) => {
-    setPerfil({ ...perfil, [e.target.name]: e.target.value });
-  };
-
-  const handleSalvarPerfil = async (e) => {
-    e.preventDefault();
-    setMensagem({ tipo: '', texto: '' });
-    try {
-      await updatePerfil(perfil);
-      setMensagem({ tipo: 'sucesso', texto: 'Perfil atualizado com sucesso!' });
-    } catch {
-      setMensagem({ tipo: 'erro', texto: 'Erro ao atualizar o perfil.' });
-    }
-  };
-
-  const handleExcluirConta = async () => {
-    setConfirmDialog({
-      title: 'Excluir conta permanentemente?',
-      description: 'Se houver registros associados ou solicitação de encerramento, a exclusão direta será bloqueada e sua conta permanecerá ativa.',
-      confirmLabel: 'Excluir minha conta',
-      cancelLabel: 'Manter conta',
-      onConfirm: async () => {
-        setIsConfirmingAction(true);
-      try {
-        await deleteAccountAndClearSession();
-        navigate('/');
-      } catch (error) {
-        setMensagem({ tipo: 'erro', texto: accountDeletionErrorMessage(error) });
-        setConfirmDialog(null);
-      } finally {
-        setIsConfirmingAction(false);
-      }
-      },
-    });
   };
 
   useEffect(() => {
@@ -163,14 +129,16 @@ export default function PainelParticipante() {
 
   const abrirModalAvaliacao = (inscricao) => {
     setAvaliacaoEvento(inscricao);
-    setNota(5);
-    setComentario('');
+    setNota(avaliacoes[inscricao.evento]?.nota ?? 5);
+    setComentario(avaliacoes[inscricao.evento]?.comentario ?? '');
+    setAvaliacaoErro('');
     setMensagem({ tipo: '', texto: '' });
   };
 
   const fecharModalAvaliacao = () => {
     if (isSubmittingAvaliacao) return;
     setAvaliacaoEvento(null);
+    setAvaliacaoErro('');
     setComentario('');
     setNota(5);
   };
@@ -178,26 +146,27 @@ export default function PainelParticipante() {
   const handleEnviarAvaliacao = async (event) => {
     event.preventDefault();
     if (!avaliacaoEvento) return;
+    if (!Number.isInteger(nota) || nota < 1 || nota > 5 || comentario.length > 2000) {
+      setAvaliacaoErro('Informe uma nota de 1 a 5 e um comentário de até 2.000 caracteres.');
+      return;
+    }
 
     setIsSubmittingAvaliacao(true);
+    setAvaliacaoErro('');
     setMensagem({ tipo: '', texto: '' });
 
     try {
-      await avaliarEvento(avaliacaoEvento.evento, {
+      const avaliacao = await avaliarEvento(avaliacaoEvento.evento, {
         nota,
         comentario,
       });
-      setAvaliacoesEnviadas((current) => {
-        const next = new Set(current);
-        next.add(avaliacaoEvento.evento);
-        return next;
-      });
+      setAvaliacoes((current) => ({ ...current, [avaliacaoEvento.evento]: avaliacao }));
       setMensagem({ tipo: 'sucesso', texto: 'Avaliação enviada com sucesso.' });
       setAvaliacaoEvento(null);
       setComentario('');
       setNota(5);
     } catch (error) {
-      setMensagem({ tipo: 'erro', texto: error.message || 'Não foi possível enviar sua avaliação.' });
+      setAvaliacaoErro(error.message || 'Não foi possível enviar sua avaliação.');
     } finally {
       setIsSubmittingAvaliacao(false);
     }
@@ -245,7 +214,7 @@ export default function PainelParticipante() {
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Conta</span>
               <Settings aria-hidden="true" className="w-5 h-5 text-slate-600" />
             </div>
-            <span className="text-sm font-semibold text-slate-600">Perfil e preferências</span>
+            <Link to="/perfil" className="text-sm font-semibold text-blue-700 underline">Perfil e configurações</Link>
           </div>
         </div>
 
@@ -268,15 +237,6 @@ export default function PainelParticipante() {
           >
             <History aria-hidden="true" className="w-4 h-4 inline-block mr-2" />
             Histórico de Impacto
-          </button>
-          <button 
-            onClick={() => setActiveTab('perfil')}
-            role="tab"
-            aria-selected={activeTab === 'perfil'}
-            className={`px-6 py-2.5 rounded-full font-bold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 ${activeTab === 'perfil' ? 'bg-slate-800 text-white shadow-md' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'}`}
-          >
-            <Settings aria-hidden="true" className="w-4 h-4 inline-block mr-2" />
-            Configurações
           </button>
         </div>
 
@@ -359,76 +319,24 @@ export default function PainelParticipante() {
                     <h3 className="text-lg font-bold text-slate-800">{insc.evento_titulo}</h3>
                     <p className="text-slate-500 mt-1">Realizado em: {new Date(insc.evento_data).toLocaleDateString('pt-BR')}</p>
                   </div>
-                  {insc.status === 'confirmada' && <Button
+                  {avaliacoes[insc.evento] && (
+                    <p className="mt-3 text-sm text-slate-700">
+                      Sua avaliação: {avaliacoes[insc.evento].nota} de 5 estrelas
+                      {avaliacoes[insc.evento].comentario && <span className="block whitespace-pre-wrap break-words">{avaliacoes[insc.evento].comentario}</span>}
+                    </p>
+                  )}
+                  {insc.pode_avaliar && <Button
                     type="button"
                     variant="secondary"
                     className="bg-amber-100 text-amber-700 hover:bg-amber-200 border-amber-100"
                     onClick={() => abrirModalAvaliacao(insc)}
-                    disabled={avaliacoesEnviadas.has(insc.evento)}
                   >
                     <Star aria-hidden="true" className="w-4 h-4" />
-                    {avaliacoesEnviadas.has(insc.evento) ? 'Avaliado' : 'Avaliar evento'}
+                    {avaliacoes[insc.evento] ? 'Editar avaliação' : 'Avaliar evento'}
                   </Button>}
                 </div>
               ))
             )}
-          </div>
-        )}
-
-        {/* =========================================
-            CONTEÚDO DA ABA: PERFIL
-        ========================================= */}
-        {activeTab === 'perfil' && (
-          <div className="space-y-8" role="tabpanel">
-            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
-              <h2 className="text-2xl font-bold text-slate-800 mb-6">Informações Pessoais</h2>
-              
-              <form onSubmit={handleSalvarPerfil}>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                  <Input
-                    label="Nome de exibição"
-                    type="text"
-                    name="first_name"
-                    value={perfil.first_name}
-                    onChange={handlePerfilChange}
-                    required
-                  />
-                  <Input
-                    label="E-mail de contato"
-                    type="email"
-                    name="email"
-                    value={perfil.email}
-                    onChange={handlePerfilChange}
-                    required
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <Button type="submit" variant="secondary" size="lg" className="bg-slate-800 hover:bg-slate-700 text-white border-slate-800">
-                    Salvar Alterações
-                  </Button>
-                </div>
-              </form>
-            </div>
-
-            {/* Zona de Perigo (LGPD / Exclusão) */}
-            <div className="bg-red-50 border border-red-200 p-6 sm:p-8 rounded-3xl">
-              <h3 className="text-xl font-bold text-red-700 mb-2">Zona de Perigo</h3>
-              <p className="text-red-600/80 mb-6 max-w-xl">
-                A exclusão direta só é permitida sem registros associados ou solicitações de encerramento, inclusive canceladas. Para pedir análise sem perder acesso, use a seção do perfil.
-              </p>
-              <Link to="/perfil#encerramento" className="mb-5 inline-block font-semibold text-red-700 underline hover:text-red-900">
-                Solicitar análise de encerramento
-              </Link>
-              <div>
-              <Button
-                variant="danger"
-                size="lg"
-                onClick={handleExcluirConta}
-              >
-                Excluir minha conta permanentemente
-              </Button>
-              </div>
-            </div>
           </div>
         )}
 
@@ -447,7 +355,7 @@ export default function PainelParticipante() {
 
       {avaliacaoEvento && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center bg-slate-950/70 px-4 py-6 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="avaliacao-evento-titulo">
+          <div ref={dialogRef} tabIndex={-1} className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="avaliacao-evento-titulo">
             <div className="border-b border-slate-100 p-6">
               <h2 id="avaliacao-evento-titulo" className="text-2xl font-extrabold text-slate-900">
                 Avaliar evento
@@ -460,7 +368,7 @@ export default function PainelParticipante() {
             <form onSubmit={handleEnviarAvaliacao} className="space-y-6 p-6">
               <div>
                 <span className="block text-sm font-bold text-slate-700 mb-3">Nota</span>
-                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Nota do evento">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Nota do evento">
                   {[1, 2, 3, 4, 5].map((value) => (
                     <button
                       key={value}
@@ -471,8 +379,8 @@ export default function PainelParticipante() {
                           ? 'border-amber-400 bg-amber-100 text-amber-700 shadow-sm'
                           : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-amber-300'
                       }`}
-                      role="radio"
-                      aria-checked={nota === value}
+                      aria-label={`${value} ${value === 1 ? 'estrela' : 'estrelas'}`}
+                      aria-pressed={nota === value}
                     >
                       {value}
                     </button>
@@ -488,11 +396,14 @@ export default function PainelParticipante() {
                   id="comentario-avaliacao"
                   value={comentario}
                   onChange={(event) => setComentario(event.target.value)}
+                  maxLength={2000}
                   rows="4"
                   placeholder="Compartilhe um comentário breve sobre o projeto."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 placeholder-slate-400 outline-none transition-all focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+
+              {avaliacaoErro && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{avaliacaoErro}</p>}
 
               <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
                 <Button type="button" variant="ghost" onClick={fecharModalAvaliacao} disabled={isSubmittingAvaliacao}>

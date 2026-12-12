@@ -25,7 +25,7 @@ from apps.users.permissions import (
     IsOrganizerAdminOrReadOnly,
     IsOrganizerOrAdmin,
 )
-from .services import cancelar_inscricao
+from .services import cancelar_inscricao, pode_avaliar_inscricao
 from sigeo_core.throttling import ScopedRateLimitMixin
 from .geocoding import search_nominatim
 from .recommendations import calcular_recomendacoes
@@ -191,7 +191,7 @@ class MinhasInscricoesView(generics.ListAPIView):
     permission_classes = [IsCommonParticipant]
 
     def get_queryset(self):
-        return Inscricao.objects.filter(participante=self.request.user)
+        return Inscricao.objects.filter(participante=self.request.user).select_related('evento', 'participante')
     
 
 class CancelarInscricaoView(ScopedRateLimitMixin, APIView):
@@ -251,16 +251,14 @@ class AvaliarEventoView(ScopedRateLimitMixin, APIView):
         if not get_user_model().objects.select_for_update().get(pk=request.user.pk).is_active:
             raise PermissionDenied("Conta desativada.")
         evento = get_object_or_404(EventoSocial, id=evento_id)
-
-        participou = Inscricao.objects.filter(
+        inscricao = Inscricao.objects.filter(
             evento=evento,
             participante=request.user,
-            status='confirmada',
-        ).exists()
+        ).first()
 
-        if not participou:
+        if not inscricao or not pode_avaliar_inscricao(inscricao):
             return Response(
-                {"detail": "Você precisa ter uma inscrição confirmada para avaliar este projeto."},
+                {"detail": "Só é possível avaliar projetos realizados, não cancelados e com inscrição confirmada."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -282,14 +280,24 @@ class AvaliarEventoView(ScopedRateLimitMixin, APIView):
         return Response(serializer.data, status=response_status)
 
 
+class MinhasAvaliacoesView(generics.ListAPIView):
+    serializer_class = AvaliacaoEventoSerializer
+    permission_classes = [IsCommonParticipant]
+
+    def get_queryset(self):
+        return AvaliacaoEvento.objects.filter(participante=self.request.user).order_by('-criado_em')
+
+
 class ImpactoSocialView(APIView):
     permission_classes = [IsOrganizerOrAdmin]
 
     def get(self, request):
         hoje = timezone.now()
         eventos = EventoSocial.objects.all()
-        inscricoes_confirmadas = Inscricao.objects.filter(status='confirmada')
-        avaliacoes = AvaliacaoEvento.objects.all()
+        if request.user.role != 'admin' or not request.user.is_staff:
+            eventos = eventos.filter(organizador=request.user)
+        inscricoes_confirmadas = Inscricao.objects.filter(evento__in=eventos, status='confirmada')
+        avaliacoes = AvaliacaoEvento.objects.filter(evento__in=eventos)
         User = get_user_model()
 
         categorias = list(
@@ -308,11 +316,12 @@ class ImpactoSocialView(APIView):
         media_avaliacao = avaliacoes.aggregate(media=Avg('nota'))['media']
 
         return Response({
+            'escopo': 'global' if request.user.role == 'admin' and request.user.is_staff else 'organizador',
             'total_projetos': eventos.count(),
             'total_inscricoes_confirmadas': inscricoes_confirmadas.count(),
             'participantes_unicos': inscricoes_confirmadas.values('participante').distinct().count(),
-            'total_organizadores': User.objects.filter(role='organizador').count(),
-            'eventos_realizados': eventos.filter(data_hora__lt=hoje).count(),
+            'total_organizadores': User.objects.filter(role='organizador').count() if request.user.role == 'admin' and request.user.is_staff else 1,
+            'eventos_realizados': eventos.filter(data_hora__lt=hoje, cancelado=False).count(),
             'proximos_eventos': proximos_eventos,
             'categorias': [
                 {

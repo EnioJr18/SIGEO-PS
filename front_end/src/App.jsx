@@ -24,6 +24,7 @@ const Projetos = lazy(() => import("./pages/Projetos.jsx"));
 const CriarEvento = lazy(() => import("./pages/CriarEvento.jsx"));
 const Login = lazy(() => import("./pages/Login.jsx"));
 const Cadastro = lazy(() => import("./pages/Cadastro.jsx"));
+const DocumentosLegais = lazy(() => import("./pages/DocumentosLegais.jsx"));
 const DashboardImpacto = lazy(() => import("./pages/DashboardImpacto.jsx"));
 const EncerramentosAdmin = lazy(() => import("./pages/EncerramentosAdmin.jsx"));
 const PainelOrganizador = lazy(() => import("./pages/PainelOrganizador.jsx"));
@@ -645,7 +646,7 @@ export default function App() {
                     }}
                     className="text-blue-400 font-bold text-lg text-center"
                   >
-                    Configurações do Perfil
+                    Perfil e configurações
                   </button>
                   <button
                     onClick={(e) => {
@@ -691,6 +692,8 @@ export default function App() {
         <RouteErrorBoundary key={location.pathname}>
         <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-16" role="status"><LoadingState text="Abrindo página..." /></div>}>
         <Routes>
+          <Route path="/privacidade" element={<DocumentosLegais />} />
+          <Route path="/termos" element={<DocumentosLegais />} />
           <Route
             path="/"
             element={
@@ -949,6 +952,8 @@ export default function App() {
               >
                 {isAuthenticated ? "Perfil" : "Entrar"}
               </button>
+              <button type="button" onClick={() => navigate('/privacidade')} className="rounded text-slate-300 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">Privacidade</button>
+              <button type="button" onClick={() => navigate('/termos')} className="rounded text-slate-300 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">Termos</button>
             </nav>
           </div>
 

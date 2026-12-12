@@ -1,4 +1,4 @@
-# Usa uma versão leve do Python 3.13 (a mesma do seu Railway)
+# Imagem do backend para Render e execução local em contêiner.
 FROM python:3.13-slim
 
 # Instala as ferramentas do Linux e o GDAL (o chefão final)
@@ -24,8 +24,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copia o resto do seu código
 COPY . .
 
-# Expõe a porta que o Render gosta de usar
+# Coleta os assets do admin para o WhiteNoise servir com DEBUG=False.
+RUN python manage.py collectstatic --noinput
+
+# O Render injeta PORT; o valor padrão mantém a imagem testável localmente.
 EXPOSE 10000
 
-# O comando de ligar (usando a variável $PORT do Render)
-CMD gunicorn sigeo_core.wsgi:application --bind 0.0.0.0:$PORT
+CMD ["sh", "-c", "exec gunicorn sigeo_core.wsgi:application --bind 0.0.0.0:${PORT:-10000}"]

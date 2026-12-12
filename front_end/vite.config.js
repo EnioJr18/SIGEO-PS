@@ -12,8 +12,9 @@ export function validateProductionApiUrl(value) {
     throw new Error('Defina VITE_API_URL com a URL HTTPS da API antes de gerar o build.')
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      url.pathname.replace(/\/$/, '') !== '/api' ||
       ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.replace(/\.$/, ''))) {
-    throw new Error('VITE_API_URL precisa usar HTTPS sem loopback, credenciais, consulta ou fragmento.')
+    throw new Error('VITE_API_URL precisa usar HTTPS, terminar em /api e não conter loopback, credenciais, consulta ou fragmento.')
   }
 }
 

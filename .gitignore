@@ -16,6 +16,7 @@ db.sqlite3
 node_modules/
 dist/
 build/
+staticfiles/
 .vite/
 npm-debug.log*
 yarn-debug.log*

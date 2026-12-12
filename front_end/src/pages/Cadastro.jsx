@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import Button from '../components/ui/Button.jsx';
 import Input from '../components/ui/Input.jsx';
@@ -159,6 +159,7 @@ export default function Cadastro({ onSubmit, registerError, registerSuccess }) {
           </div>
 
           <p className="text-xs text-slate-600">A senha deve ter pelo menos 10 caracteres. Ao se inscrever em um projeto, seu nome de usuário e e-mail podem ser exibidos ao organizador.</p>
+          <p className="text-xs text-slate-600">Antes de criar sua conta, consulte os <Link className="font-semibold text-blue-700 underline" to="/termos">Termos de Serviço</Link> e a <Link className="font-semibold text-blue-700 underline" to="/privacidade">Política de Privacidade</Link>. Ambos são rascunhos em revisão.</p>
 
           {/* Avisos de Erro / Sucesso */}
           {(localError || registerError) && (

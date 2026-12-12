@@ -37,6 +37,12 @@ class EventInputValidationTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 1)
 
+    def test_search_treats_sql_expression_as_literal_text(self):
+        response = self.client.get(reverse('evento-list-create'), {'search': "' OR 1=1 --"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 0)
+        self.assertEqual(EventoSocial.objects.count(), 1)
+
     def test_event_description_limit_and_unicode(self):
         self.client.force_authenticate(self.organizer)
         url = reverse('evento-detail', kwargs={'pk': self.event.pk})
@@ -44,6 +50,8 @@ class EventInputValidationTests(APITestCase):
         self.assertEqual(self.client.patch(url, {'descricao': 'Ação social! <b>texto</b> 😊'}, format='json').status_code, 200)
 
     def test_evaluation_comment_limit_and_unicode(self):
+        self.event.data_hora = timezone.now() - timedelta(days=1)
+        self.event.save(update_fields=['data_hora'])
         Inscricao.objects.create(evento=self.event, participante=self.participant, status='confirmada')
         self.client.force_authenticate(self.participant)
         url = reverse('avaliar-evento', kwargs={'evento_id': self.event.pk})

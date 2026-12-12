@@ -356,7 +356,7 @@ class InscricaoAPITests(BackendAPITestCase):
 class AvaliacaoAPITests(BackendAPITestCase):
     def setUp(self):
         super().setUp()
-        self.evento = self.criar_evento()
+        self.evento = self.criar_evento(data_hora=timezone.now() - timedelta(days=1))
 
     def test_usuario_com_inscricao_confirmada_consegue_avaliar(self):
         Inscricao.objects.create(participante=self.participante, evento=self.evento, status="confirmada")
@@ -429,6 +429,55 @@ class AvaliacaoAPITests(BackendAPITestCase):
         self.assertEqual(AvaliacaoEvento.objects.get().nota, 5)
 
 
+    def test_evento_futuro_e_cancelado_nao_podem_ser_avaliados(self):
+        self.client.force_authenticate(user=self.participante)
+        future = self.criar_evento()
+        cancelled = self.criar_evento(data_hora=timezone.now() - timedelta(days=1), cancelado=True)
+        for event in (future, cancelled):
+            Inscricao.objects.create(participante=self.participante, evento=event, status='confirmada')
+            response = self.client.post(reverse('avaliar-evento', kwargs={'evento_id': event.id}),
+                                        {'nota': 5}, format='json')
+            self.assertEqual(response.status_code, 403)
+
+    def test_cancelled_enrollment_and_invalid_note_or_comment(self):
+        Inscricao.objects.create(participante=self.participante, evento=self.evento, status='cancelada')
+        self.client.force_authenticate(user=self.participante)
+        url = reverse('avaliar-evento', kwargs={'evento_id': self.evento.id})
+        self.assertEqual(self.client.post(url, {'nota': 5}, format='json').status_code, 403)
+        Inscricao.objects.filter(participante=self.participante, evento=self.evento).update(status='confirmada')
+        for note in (True, 3.5, '4', None):
+            with self.subTest(note=note):
+                self.assertEqual(self.client.post(url, {'nota': note}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(url, {'nota': 4, 'comentario': 'x' * 2001}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(url, {'nota': 4, 'comentario': '   '}, format='json').status_code, 201)
+        self.assertEqual(AvaliacaoEvento.objects.get().comentario, '')
+
+    def test_only_own_ratings_are_listed_without_exposing_credentials(self):
+        AvaliacaoEvento.objects.create(participante=self.participante, evento=self.evento, nota=4, comentario='<script>alert(1)</script>')
+        other_event = self.criar_evento(data_hora=timezone.now() - timedelta(days=2))
+        AvaliacaoEvento.objects.create(participante=self.outro_participante, evento=other_event, nota=1)
+        self.client.force_authenticate(user=self.participante)
+        response = self.client.get(reverse('minhas-avaliacoes'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['comentario'], '<script>alert(1)</script>')
+        self.assertNotIn('password', str(response.data))
+
+    def test_enrollment_exposes_eligibility_only_to_its_participant(self):
+        eligible = Inscricao.objects.create(participante=self.participante, evento=self.evento, status='confirmada')
+        future = self.criar_evento()
+        Inscricao.objects.create(participante=self.participante, evento=future, status='confirmada')
+        cancelled = self.criar_evento(data_hora=timezone.now() - timedelta(days=2), cancelado=True)
+        Inscricao.objects.create(participante=self.participante, evento=cancelled, status='confirmada')
+        self.client.force_authenticate(user=self.participante)
+        response = self.client.get(reverse('minhas-inscricoes'))
+        self.assertEqual(response.status_code, 200)
+        flags = {item['evento']: item['pode_avaliar'] for item in response.data}
+        self.assertTrue(flags[eligible.evento_id])
+        self.assertFalse(flags[future.pk])
+        self.assertFalse(flags[cancelled.pk])
+
+
 class ImpactoSocialAPITests(BackendAPITestCase):
     def test_endpoint_responde_com_banco_vazio(self):
         self.client.force_authenticate(user=self.organizador)
@@ -464,6 +513,28 @@ class ImpactoSocialAPITests(BackendAPITestCase):
         self.assertEqual(response.data["media_avaliacao"], 4.0)
         self.assertEqual(len(response.data["categorias"]), 2)
         self.assertEqual(len(response.data["proximos_eventos"]), 1)
+
+    def test_organizer_cannot_see_other_organizers_metrics_or_projects(self):
+        own = self.criar_evento()
+        foreign = self.criar_evento(organizador=self.outro_organizador, titulo='Projeto de outro organizador')
+        Inscricao.objects.create(participante=self.participante, evento=own, status='confirmada')
+        Inscricao.objects.create(participante=self.outro_participante, evento=foreign, status='confirmada')
+        AvaliacaoEvento.objects.create(participante=self.outro_participante, evento=foreign, nota=1)
+        self.client.force_authenticate(user=self.organizador)
+        response = self.client.get(reverse('impacto-social'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['total_projetos'], 1)
+        self.assertEqual(response.data['total_inscricoes_confirmadas'], 1)
+        self.assertEqual(response.data['participantes_unicos'], 1)
+        self.assertEqual(response.data['total_avaliacoes'], 0)
+        self.assertNotIn(foreign.titulo, str(response.data['proximos_eventos']))
+
+    def test_cancelled_past_event_is_not_counted_as_realized(self):
+        self.criar_evento(data_hora=timezone.now() - timedelta(days=1), cancelado=True)
+        self.client.force_authenticate(user=self.organizador)
+        response = self.client.get(reverse('impacto-social'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['eventos_realizados'], 0)
 
 
 class GeocodingAPITests(BackendAPITestCase):

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, Eye, EyeOff, Home } from 'lucide-react';
 import Button from '../components/ui/Button.jsx';
 import Input from '../components/ui/Input.jsx';
@@ -10,6 +10,7 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -38,6 +39,9 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
 
         {/* Formulário */}
         <form onSubmit={handleSubmit} className="space-y-5">
+          {location.state?.passwordChanged && (
+            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Senha alterada. Entre novamente com sua nova senha.</p>
+          )}
           <Input
             id="login-identifier"
             label="E-mail ou usuário"
