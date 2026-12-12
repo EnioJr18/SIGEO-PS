@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Calendar, Mail, Users } from 'lucide-react';
 import { getInscricoesRecebidas } from '../api';
+import { inscricoesRecebidasErrorMessage } from '../utils/inscricoesRecebidas.js';
 import Button from '../components/ui/Button.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
@@ -30,35 +31,39 @@ const ListaInscritos = () => {
   const navigate = useNavigate();
   const [inscritos, setInscritos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
+    let active = true;
     const carregarInscritos = async () => {
+      setLoading(true);
+      setLoadError('');
+      setInscritos([]);
       try {
-        const dados = await getInscricoesRecebidas();
-        // Filtra apenas as inscrições que pertencem a este evento específico
-        const inscritosNesteEvento = dados.filter(inscricao => String(inscricao.evento) === String(id));
-        setInscritos(inscritosNesteEvento);
+        const dados = await getInscricoesRecebidas(id);
+        if (active) setInscritos(dados);
       } catch (error) {
-        console.error("Erro ao carregar lista:", error);
+        if (active) setLoadError(inscricoesRecebidasErrorMessage(error));
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     carregarInscritos();
+    return () => { active = false; };
   }, [id]);
 
   return (
     <div className="min-h-screen bg-slate-50 py-10">
       <div className="container mx-auto px-4 max-w-5xl">
-        <div className="mb-6 rounded-3xl bg-gradient-to-r from-slate-900 to-blue-900 p-6 md:p-8 text-white shadow-lg">
+        <div className="mb-6 rounded-3xl bg-gradient-to-r from-slate-900 to-emerald-900 p-6 md:p-8 text-white shadow-lg">
           <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
             <div>
               <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-bold text-blue-100 mb-4">
                 <Users aria-hidden="true" className="w-4 h-4" />
                 Lista do projeto
               </span>
-              <h2 className="text-2xl md:text-3xl font-extrabold">Voluntários Inscritos</h2>
-              <p className="text-sm md:text-base text-blue-100 mt-2 max-w-2xl">Acompanhe participantes confirmados neste projeto.</p>
+              <h1 className="text-2xl md:text-3xl font-extrabold">Voluntários Inscritos</h1>
+              <p className="text-sm md:text-base text-blue-100 mt-2 max-w-2xl">Acompanhe inscrições confirmadas, pendentes e canceladas neste projeto.</p>
             </div>
             <Button onClick={() => navigate(-1)} variant="secondary" size="md" className="bg-white text-slate-800 hover:bg-blue-50">
               Voltar
@@ -69,8 +74,8 @@ const ListaInscritos = () => {
         <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-4 sm:p-6">
           <div className="flex items-center justify-between gap-4 mb-6">
             <div>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total de inscritos</p>
-              <strong className="text-3xl font-extrabold text-slate-900">{inscritos.length}</strong>
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Registros de inscrição</p>
+              <strong className="text-3xl font-extrabold text-slate-900">{loading || loadError ? '—' : inscritos.length}</strong>
             </div>
             <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
               <Users aria-hidden="true" className="w-6 h-6" />
@@ -79,6 +84,8 @@ const ListaInscritos = () => {
 
       {loading ? (
         <LoadingState text="Carregando inscritos..." />
+      ) : loadError ? (
+        <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">{loadError}</p>
       ) : inscritos.length === 0 ? (
         <EmptyState
           icon={Users}

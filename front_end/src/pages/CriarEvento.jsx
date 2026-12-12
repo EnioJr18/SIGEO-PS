@@ -211,8 +211,9 @@ export default function CriarEvento({ onEventoSaved }) {
                   />
 
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Categoria</label>
+                    <label htmlFor="evento-categoria" className="block text-sm font-bold text-slate-700 mb-2">Categoria</label>
                     <select 
+                      id="evento-categoria"
                       name="categoria" value={eventForm.categoria} onChange={onFormChange} required
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-slate-700 bg-white md:bg-slate-50 focus:bg-white appearance-none cursor-pointer"
                     >
@@ -318,8 +319,9 @@ export default function CriarEvento({ onEventoSaved }) {
                   />
 
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Descrição da Iniciativa</label>
+                    <label htmlFor="evento-descricao" className="block text-sm font-bold text-slate-700 mb-2">Descrição da Iniciativa</label>
                     <textarea 
+                      id="evento-descricao"
                       name="descricao" value={eventForm.descricao} onChange={onFormChange} required rows="5" placeholder="Descreva o objetivo, o público..."
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-slate-700 placeholder-slate-400 bg-white md:bg-slate-50 focus:bg-white resize-y"
                     ></textarea>
@@ -335,6 +337,7 @@ export default function CriarEvento({ onEventoSaved }) {
                         <p className="mt-1 text-sm text-slate-500">
                           Use a IA para sugerir ou melhorar a descrição do projeto.
                         </p>
+                        <p className="mt-1 text-xs text-slate-500">Título, categoria, local, data e descrição atual podem ser enviados ao Gemini para gerar a sugestão.</p>
                       </div>
                       <Button
                         type="button"

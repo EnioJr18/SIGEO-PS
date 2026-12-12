@@ -6,6 +6,8 @@ import Button from '../components/ui/Button.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import useDialogFocus from '../components/ui/useDialogFocus.js';
+import RecomendacoesParticipante from '../components/recommendations/RecomendacoesParticipante.jsx';
 import { getLinkComprovacao } from '../utils/eventos.js';
 
 const categoryOptions = [
@@ -20,13 +22,23 @@ const categoryOptions = [
   { value: 'outro', label: 'Outros' },
 ];
 
-export default function Projetos({ eventos, handleParticipar, inscricoesConfirmadas = [], isLoading = false }) {
+export default function Projetos({ eventos, handleParticipar, minhasInscricoes = [], canParticipate = false, isLoading = false, authStatus, userRole, recommendationsVersion }) {
   // Estado local para controlar o Modal nesta página
   const [eventoSelecionado, setEventoSelecionado] = useState(null);
+  const detailsRef = useDialogFocus(Boolean(eventoSelecionado), () => setEventoSelecionado(null));
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const hasActiveFilters = Boolean(searchTerm.trim() || selectedCategory);
   const linkComprovacao = getLinkComprovacao(eventoSelecionado);
+  const inscricaoEventoSelecionado = minhasInscricoes.find(
+    (inscricao) => String(inscricao.evento) === String(eventoSelecionado?.id)
+  );
+  const inscricaoAtiva = inscricaoEventoSelecionado && inscricaoEventoSelecionado.status !== 'cancelada';
+  const statusInscricaoLabel = {
+    confirmada: 'Inscrição confirmada',
+    pendente: 'Lista de espera',
+    cancelada: 'Inscrição cancelada',
+  }[inscricaoEventoSelecionado?.status];
 
   const filteredEventos = eventos.filter((evento) => {
     const search = searchTerm.trim().toLowerCase();
@@ -49,7 +61,7 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
         
         {/* Cabeçalho da Página */}
         <div className="mb-10 text-center">
-          <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 border border-blue-100 px-4 py-2 text-sm font-bold text-blue-700 mb-5">
+          <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-100 px-4 py-2 text-sm font-bold text-emerald-800 mb-5">
             <Search aria-hidden="true" className="w-4 h-4" />
             Busca local por nome, descrição ou local
           </span>
@@ -61,6 +73,16 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
           </p>
         </div>
 
+        {authStatus === 'authenticated' && userRole === 'comum' && (
+          <RecomendacoesParticipante
+            authStatus={authStatus}
+            userRole={userRole}
+            refreshVersion={recommendationsVersion}
+            onDetails={setEventoSelecionado}
+          />
+        )}
+
+        <div id="eventos" className="scroll-mt-24">
         <div className="bg-white border border-slate-200 rounded-3xl shadow-sm p-4 md:p-5 mb-8">
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem_auto] gap-3">
             <Input
@@ -70,7 +92,7 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
               placeholder="Buscar por nome, descrição ou local..."
-              inputClassName="rounded-2xl focus:border-blue-500 focus:ring-blue-500"
+              inputClassName="rounded-2xl focus:border-emerald-600 focus:ring-emerald-600"
               aria-label="Buscar projetos por nome, descrição ou local"
             />
 
@@ -80,7 +102,7 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
               <select
                 value={selectedCategory}
                 onChange={(event) => setSelectedCategory(event.target.value)}
-                className="w-full appearance-none rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-12 pr-4 text-slate-700 outline-none transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500"
+                className="w-full appearance-none rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-12 pr-4 text-slate-700 outline-none transition-colors focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                 aria-label="Filtrar projetos por categoria"
               >
                 {categoryOptions.map((option) => (
@@ -157,6 +179,7 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
             </Link>
           </div>
         )}
+        </div>
       </div>
 
       {/* ========================================= */}
@@ -164,7 +187,7 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
       {/* ========================================= */}
       {eventoSelecionado && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" role="dialog" aria-modal="true" aria-labelledby="projeto-detalhes-titulo">
+          <div ref={detailsRef} tabIndex="-1" className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90dvh]" role="dialog" aria-modal="true" aria-labelledby="projeto-detalhes-titulo">
             
             <div className="flex justify-between items-center p-6 border-b border-slate-100 bg-slate-50">
               <span className="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
@@ -215,7 +238,7 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
                     <div>
                       <p className="text-[0.65rem] text-slate-400 font-bold uppercase tracking-wider mb-0.5">Comprovação</p>
                       {linkComprovacao ? (
-                        <a href={linkComprovacao} target="_blank" rel="noreferrer" className="font-semibold text-sm text-blue-600 hover:text-blue-800 hover:underline transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">
+                        <a href={linkComprovacao} target="_blank" rel="noopener noreferrer" className="font-semibold text-sm text-blue-600 hover:text-blue-800 hover:underline transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">
                           Acessar comprovação
                         </a>
                       ) : (
@@ -228,27 +251,39 @@ export default function Projetos({ eventos, handleParticipar, inscricoesConfirma
             </div>
 
             <div className="p-6 border-t border-slate-100 bg-white flex flex-col sm:flex-row sm:justify-end gap-3">
+              {statusInscricaoLabel && (
+                <p className={`self-center mr-auto rounded-full px-3 py-2 text-sm font-bold ${
+                  inscricaoEventoSelecionado.status === 'confirmada'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : inscricaoEventoSelecionado.status === 'pendente'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-700'
+                }`} role="status" aria-live="polite">
+                  {statusInscricaoLabel}
+                </p>
+              )}
               <button 
                 onClick={() => setEventoSelecionado(null)}
                 className="px-6 py-3 rounded-full font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 Voltar
               </button>
-              <button 
+              {canParticipate && <button
                 onClick={() => {
                   if (handleParticipar) handleParticipar(eventoSelecionado.id);
-                  setEventoSelecionado(null);
                 }}
                 className={`px-6 py-3 rounded-full font-bold text-white shadow-md transition-all hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                  inscricoesConfirmadas.some(insc => insc.evento === eventoSelecionado.id)
+                  inscricaoAtiva
                     ? 'bg-red-500 hover:bg-red-600'
                     : 'bg-blue-600 hover:bg-blue-500'
                 }`}
               >
-                {inscricoesConfirmadas.some(insc => insc.evento === eventoSelecionado.id)
-                  ? "Cancelar Inscrição"
-                  : "Confirmar Inscrição"}
-              </button>
+                {inscricaoAtiva
+                  ? "Cancelar inscrição"
+                  : inscricaoEventoSelecionado?.status === 'cancelada'
+                    ? "Refazer inscrição"
+                    : "Inscrever-se"}
+              </button>}
             </div>
 
           </div>

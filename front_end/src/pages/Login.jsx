@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, Eye, EyeOff, Home } from 'lucide-react';
 import Button from '../components/ui/Button.jsx';
 import Input from '../components/ui/Input.jsx';
@@ -10,6 +10,7 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -32,13 +33,17 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
               <Home aria-hidden="true" className="w-7 h-7" />
             </span>
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">Bem-vindo de volta</h2>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Bem-vindo de volta</h1>
           <p className="text-slate-500 mt-2 text-sm">Entre para acompanhar projetos perto de você</p>
         </div>
 
         {/* Formulário */}
         <form onSubmit={handleSubmit} className="space-y-5">
+          {location.state?.passwordChanged && (
+            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Senha alterada. Entre novamente com sua nova senha.</p>
+          )}
           <Input
+            id="login-identifier"
             label="E-mail ou usuário"
             type="text"
             value={identifier}
@@ -46,9 +51,11 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
             placeholder="você@email.com"
             autoComplete="username"
             required
+            aria-describedby={loginError ? 'login-error' : undefined}
           />
           
           <Input
+            id="login-password"
             label="Senha"
             type={showPassword ? 'text' : 'password'}
             value={password}
@@ -56,6 +63,7 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
             placeholder="Digite sua senha"
             autoComplete="current-password"
             required
+            aria-describedby={loginError ? 'login-error' : undefined}
             rightAction={(
               <button
                 type="button"
@@ -74,7 +82,7 @@ export default function Login({ onSubmit, loginError, loginSuccess }) {
 
           {/* Feedbacks de Erro e Sucesso */}
           {loginError && (
-            <div className="p-4 bg-red-50 border border-red-200 text-red-600 rounded-xl text-sm font-medium flex items-start gap-2" role="alert">
+            <div id="login-error" className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-medium flex items-start gap-2" role="alert">
               <AlertTriangle aria-hidden="true" className="w-5 h-5 shrink-0" />
               {loginError}
             </div>

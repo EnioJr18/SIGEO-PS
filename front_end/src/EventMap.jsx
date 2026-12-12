@@ -58,7 +58,7 @@ function MapInteractions({ setPosition, clearSelection }) {
   return null;
 }
 
-function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, inscricoesConfirmadas = [] }) {
+function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, inscricoesConfirmadas = [], canParticipate = false }) {
   const [mapCenter, setMapCenter] = useState([-9.648139, -35.708949]);
   const [userLocation, setUserLocation] = useState(null);
   const [selectedEventId, setSelectedEventId] = useState(null);
@@ -197,6 +197,7 @@ function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, i
         </button>
         
         <div className="sheet-content">
+          <p className="sheet-msg">O mapa carrega imagens do OpenStreetMap. Se você usar o GPS, a área exibida no mapa será consultada nesse serviço.</p>
           {isLoading && <p className="sheet-msg">Carregando projetos...</p>}
           {apiError && <p className="sheet-msg text-danger">Erro ao carregar projetos.</p>}
           {mapNotice && <p className="sheet-msg">{mapNotice}</p>}
@@ -207,7 +208,13 @@ function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, i
               const descricao = evento.descricao;
               const isSelected = selectedEventId === evento.id;
               
-              const isConfirmed = inscricoesConfirmadas.some(inscricao => inscricao.evento === evento.id);
+              const inscricaoAtual = inscricoesConfirmadas.find(
+                (inscricao) => String(inscricao.evento) === String(evento.id)
+              );
+              const isActiveEnrollment = inscricaoAtual && inscricaoAtual.status !== 'cancelada';
+              const actionLabel = isActiveEnrollment
+                ? inscricaoAtual.status === 'pendente' ? 'Sair da lista de espera' : 'Cancelar inscrição'
+                : inscricaoAtual?.status === 'cancelada' ? 'Refazer inscrição' : 'Quero ajudar';
 
               return (
                 <div 
@@ -220,7 +227,7 @@ function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, i
                     <p>{descricao?.substring(0, 60)}...</p>
                     
                     {isSelected && (
-                      <button 
+                      <button
                         onClick={(e) => { e.stopPropagation(); setSelectedEventId(null); }}
                         style={{ position: 'absolute', top: '-5px', right: '0px', background: 'transparent', border: 'none', fontSize: '1.2rem', color: '#94a3b8', cursor: 'pointer' }}
                         title="Desmarcar"
@@ -233,7 +240,7 @@ function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, i
                   
                   {isSelected && (
                     <div className="card-actions slide-down">
-                      <button 
+                      <button
                         className="btn-fechar" 
                         style={{ background: '#e0f2fe', color: '#0369a1' }}
                         aria-label={`Ver detalhes de ${titulo}`}
@@ -245,17 +252,17 @@ function EventMap({ eventos, isLoading, apiError, onViewDetails, onParticipar, i
                         Ver detalhes
                       </button>
 
-                      <button 
+                      {canParticipate && <button
                         className="btn-quero-ajudar" 
-                        aria-label={isConfirmed ? `Cancelar inscrição em ${titulo}` : `Participar de ${titulo}`}
+                        aria-label={`${actionLabel} em ${titulo}`}
                         onClick={(e) => { 
                           e.stopPropagation(); 
                           if (onParticipar) onParticipar(evento.id); 
                         }}
-                        style={isConfirmed ? { backgroundColor: '#fee2e2', color: '#dc2626' } : {}}
+                        style={isActiveEnrollment ? { backgroundColor: '#fee2e2', color: '#dc2626' } : {}}
                       >
-                        {isConfirmed ? 'Cancelar inscrição' : 'Quero ajudar'}
-                      </button>
+                        {actionLabel}
+                      </button>}
                     </div>
                   )}
                 </div>

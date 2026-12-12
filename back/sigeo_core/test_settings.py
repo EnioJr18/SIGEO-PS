@@ -1,33 +1,27 @@
 import os
-from urllib.parse import urlparse
+from uuid import uuid4
 
 from .settings import *  # noqa: F403
 
-
-def _is_local_database_url(database_url):
-    parsed = urlparse(database_url)
-    hostname = parsed.hostname or ""
-    return hostname in {"", "localhost", "127.0.0.1", "::1"}
+# Test-only signing material meets HS256's minimum length without using a real secret.
+SECRET_KEY = "sigeo-isolated-test-signing-key-2026-only"
+SIMPLE_JWT["SIGNING_KEY"] = SECRET_KEY  # noqa: F405
 
 
-TEST_DATABASE_URL = os.environ.get(
-    "SIGEO_TEST_DATABASE_URL",
-    "postgis://postgres:postgres@127.0.0.1:5432/sigeo_ps_test",
-)
+if MODE != "test":  # noqa: F405
+    raise ImproperlyConfigured("Use DJANGO_SETTINGS_MODULE=sigeo_core.test_settings para os testes.")  # noqa: F405
 
-if not _is_local_database_url(TEST_DATABASE_URL):
-    raise RuntimeError(
-        "SIGEO_TEST_DATABASE_URL precisa apontar para um banco local. "
-        "Os testes nao devem criar banco em Neon/remoto."
-    )
+test_run_prefix = uuid4().hex
+for cache_alias, cache_config in CACHES.items():  # noqa: F405
+    cache_config["KEY_PREFIX"] = f"sigeo:test:{test_run_prefix}:{cache_alias}"
 
-DATABASES = {
-    "default": env.db_url_config(TEST_DATABASE_URL)  # noqa: F405
-}
-DATABASES["default"]["ENGINE"] = "django.contrib.gis.db.backends.postgis"
-DATABASES["default"]["TEST"] = {
-    "NAME": os.environ.get("SIGEO_TEST_DATABASE_NAME", "test_sigeo_ps"),
-}
+
+database = DATABASES["default"]  # noqa: F405
+if database["HOST"] == "db" and os.environ.get("SIGEO_ALLOW_DOCKER_TEST_DB") != "true":
+    raise ImproperlyConfigured("O host Docker 'db' exige SIGEO_ALLOW_DOCKER_TEST_DB=true.")  # noqa: F405
+if os.environ.get("SIGEO_TEST_DATABASE_NAME", "sigeo_ps_test") != "sigeo_ps_test":
+    raise ImproperlyConfigured("O banco de testes precisa se chamar sigeo_ps_test.")  # noqa: F405
+database["TEST"] = {"NAME": "sigeo_ps_test"}
 
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",

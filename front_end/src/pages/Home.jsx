@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -22,12 +23,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import EventMap from '../EventMap.jsx'; // Importando da pasta pai
+const EventMap = lazy(() => import('../EventMap.jsx'));
 import EventCard from '../components/events/EventCard.jsx';
 import Button from '../components/ui/Button.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
+import useDialogFocus from '../components/ui/useDialogFocus.js';
 import { getLinkComprovacao } from '../utils/eventos.js';
 
 const valueHighlights = [
@@ -57,14 +59,26 @@ export default function Home({
   setSearchValue,
   handleSearch,
   handleParticipar,
-  inscricoesConfirmadas,
+  minhasInscricoes = [],
+  canParticipate = false,
   setToastMessage,
   eventoSelecionado,
   setEventoSelecionado,
   handleCategoryFilter,
+  canManageEvents = false,
 }) {
     const navigate = useNavigate();
+    const detailsRef = useDialogFocus(Boolean(eventoSelecionado), () => setEventoSelecionado(null));
     const linkComprovacao = getLinkComprovacao(eventoSelecionado);
+  const inscricaoEventoSelecionado = minhasInscricoes.find(
+    (inscricao) => String(inscricao.evento) === String(eventoSelecionado?.id)
+  );
+  const inscricaoAtiva = inscricaoEventoSelecionado && inscricaoEventoSelecionado.status !== 'cancelada';
+  const statusInscricaoLabel = {
+    confirmada: 'Inscrição confirmada',
+    pendente: 'Lista de espera',
+    cancelada: 'Inscrição cancelada',
+  }[inscricaoEventoSelecionado?.status];
   return (
     <>
       {/* ========================================= */}
@@ -106,14 +120,14 @@ export default function Home({
               <ArrowRight aria-hidden="true" className="w-5 h-5" />
               Ver projetos
             </Button>
-            <Button as="a" href="#mapa" variant="secondary" size="lg" className="bg-emerald-800/50 hover:bg-emerald-700/50 text-white border-emerald-500/30 shadow-sm backdrop-blur-sm">
+            <Button as="a" href="#mapa" variant="secondary" size="lg" className="border-emerald-200 shadow-sm">
               <Map aria-hidden="true" className="w-5 h-5" />
               Explorar mapa
             </Button>
-            <Button as={Link} to="/criar-evento" variant="secondary" size="lg" className="bg-white hover:bg-slate-100 text-emerald-900">
+            {canManageEvents && <Button as={Link} to="/criar-evento" variant="secondary" size="lg" className="bg-white hover:bg-slate-100 text-emerald-900">
               <Plus aria-hidden="true" className="w-5 h-5" />
               Cadastrar projeto
-            </Button>
+            </Button>}
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-w-4xl mx-auto">
@@ -143,7 +157,7 @@ export default function Home({
           
           <div className="bg-slate-200 rounded-3xl shadow-xl border border-slate-200 overflow-hidden h-[450px] md:h-[550px] lg:h-[650px] relative z-0">
             <div className="w-full h-full relative z-10">
-              <EventMap 
+              <Suspense fallback={<div className="flex h-full items-center justify-center" role="status"><LoadingState text="Preparando mapa..." /></div>}><EventMap
                 eventos={eventos} 
                 isLoading={isLoading} 
                 apiError={apiError} 
@@ -154,17 +168,18 @@ export default function Home({
                   setToastMessage(`Lendo detalhes: ${titulo}`);
                   const cardSelecionado = document.getElementById(`evento-card-${eventoId}`);
                   if (cardSelecionado) {
-                    cardSelecionado.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    cardSelecionado.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
                     cardSelecionado.style.transition = 'box-shadow 0.4s';
                     cardSelecionado.style.boxShadow = '0 0 0 5px rgba(59, 130, 246, 0.5)';
                     setTimeout(() => cardSelecionado.style.boxShadow = 'none', 1500);
                   } else {
-                    document.querySelector('#eventos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    document.querySelector('#eventos')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
                   }
                 }}
                 onParticipar={handleParticipar}
-                inscricoesConfirmadas={inscricoesConfirmadas}
-              />
+                inscricoesConfirmadas={minhasInscricoes}
+                canParticipate={canParticipate}
+              /></Suspense>
             </div>
           </div>
         </div>
@@ -187,16 +202,12 @@ export default function Home({
           </div>
 
           <div className="flex overflow-x-auto pb-6 pt-2 -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 snap-x snap-mandatory" style={{ scrollbarWidth: 'none' }}>
-            {categories.map(({ value, label, icon: Icon, active }) => (
+            {categories.map(({ value, label, icon: Icon }) => (
               <button
                 key={value || 'todas'}
                 onClick={() => handleCategoryFilter(value)}
                 type="button"
-                className={`snap-start shrink-0 w-36 md:w-auto flex flex-col items-center justify-center p-5 rounded-2xl border shadow-sm hover:shadow-md hover:-translate-y-1 transition-all ${
-                  active
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300 hover:text-emerald-600'
-                }`}
+                className="snap-start shrink-0 w-36 md:w-auto flex flex-col items-center justify-center p-5 rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm transition-colors hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
               >
                 <Icon aria-hidden="true" className="w-6 h-6 mb-3" />
                 <span className="font-semibold text-sm text-center">{label}</span>
@@ -263,7 +274,7 @@ export default function Home({
       {/* ========================================= */}
       {eventoSelecionado && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" role="dialog" aria-modal="true" aria-labelledby="evento-detalhes-titulo">
+          <div ref={detailsRef} tabIndex="-1" className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90dvh]" role="dialog" aria-modal="true" aria-labelledby="evento-detalhes-titulo">
             
             {/* Cabeçalho do Modal */}
             <div className="flex justify-between items-center p-6 border-b border-slate-100 bg-slate-50">
@@ -334,6 +345,17 @@ export default function Home({
 
             {/* Rodapé do Modal com Botões */}
             <div className="p-6 border-t border-slate-100 bg-white flex flex-col sm:flex-row justify-end gap-3">
+              {statusInscricaoLabel && (
+                <p className={`self-center mr-auto rounded-full px-3 py-2 text-sm font-bold ${
+                  inscricaoEventoSelecionado.status === 'confirmada'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : inscricaoEventoSelecionado.status === 'pendente'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-700'
+                }`} role="status" aria-live="polite">
+                  {statusInscricaoLabel}
+                </p>
+              )}
               <button 
                 onClick={() => setEventoSelecionado(null)}
                 className="px-6 py-3 rounded-full font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors w-full sm:w-auto text-center"
@@ -342,21 +364,23 @@ export default function Home({
               </button>
               
               {/* O Botão Mágico que muda de estado */}
-              <button 
+              {canParticipate && <button
                 onClick={() => {
                   if (handleParticipar) handleParticipar(eventoSelecionado.id);
                   // Removemos o setEventoSelecionado(null) daqui para o modal não fechar na cara do usuário!
                 }}
                 className={`px-6 py-3 rounded-full font-bold text-white shadow-md transition-all hover:-translate-y-0.5 w-full sm:w-auto text-center ${
-                  inscricoesConfirmadas?.some(insc => insc.evento === eventoSelecionado.id)
+                  inscricaoAtiva
                     ? "bg-red-500 hover:bg-red-600" // Se já tá inscrito, fica vermelho para cancelar
                     : "bg-emerald-600 hover:bg-emerald-500" // Se não tá, fica verde para inscrever
                 }`}
               >
-                {inscricoesConfirmadas?.some(insc => insc.evento === eventoSelecionado.id)
-                  ? "Cancelar Inscrição"
-                  : "Confirmar Inscrição"}
-              </button>
+                {inscricaoAtiva
+                  ? "Cancelar inscrição"
+                  : inscricaoEventoSelecionado?.status === 'cancelada'
+                    ? "Refazer inscrição"
+                    : "Inscrever-se"}
+              </button>}
             </div>
           </div>
         </div>
@@ -384,9 +408,9 @@ export default function Home({
             <Button as="a" href="#mapa" variant="secondary" size="lg" className="w-full sm:w-auto bg-white text-emerald-950 hover:bg-slate-100">
               Encontrar projetos
             </Button>
-            <Button as={Link} to="/criar-evento" size="lg" className="w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-emerald-950">
+            {canManageEvents && <Button as={Link} to="/criar-evento" size="lg" className="w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-emerald-950">
               Criar novo projeto
-            </Button>
+            </Button>}
           </div>
 
         </div>

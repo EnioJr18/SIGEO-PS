@@ -1,83 +1,72 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { geocodificarEndereco } from './api'
 
 function AddressAutocomplete({ value, onChange, onSelect, placeholder = 'Rua, Bairro, Cidade, Estado' }) {
   const [suggestions, setSuggestions] = useState([])
   const [isOpen, setIsOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [hasSearched, setHasSearched] = useState(false)
   const [searchError, setSearchError] = useState('')
   const requestIdRef = useRef(0)
   const cacheRef = useRef(new Map())
-  const skipNextSearchRef = useRef(false)
 
-  useEffect(() => {
+  const handleSearch = async () => {
     const query = value.trim()
-    const normalizedQuery = query.toLowerCase()
-
-    if (skipNextSearchRef.current) {
-      skipNextSearchRef.current = false
-      return undefined
-    }
-
+    const normalizedQuery = query.toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')
     if (query.length < 3) {
-      return undefined
+      setSearchError('Digite pelo menos três caracteres antes de buscar.')
+      setSuggestions([])
+      setHasSearched(true)
+      setIsOpen(true)
+      return
     }
 
-    const timeoutId = setTimeout(async () => {
-      const requestId = requestIdRef.current + 1
-      requestIdRef.current = requestId
+    const requestId = requestIdRef.current + 1
+    requestIdRef.current = requestId
+    setIsOpen(true)
+    setHasSearched(true)
+    setSearchError('')
 
-      if (cacheRef.current.has(normalizedQuery)) {
-        setSuggestions(cacheRef.current.get(normalizedQuery))
-        setSearchError('')
-        setIsLoading(false)
-        return
+    if (cacheRef.current.has(normalizedQuery)) {
+      setSuggestions(cacheRef.current.get(normalizedQuery))
+      setIsLoading(false)
+      return
+    }
+
+    setIsLoading(true)
+    try {
+      const data = await geocodificarEndereco(query)
+      if (requestIdRef.current !== requestId) return
+
+      const normalizedSuggestions = Array.isArray(data)
+        ? data
+            .map((item) => ({
+              id: item.place_id || `${item.latitude}-${item.longitude}`,
+              label: item.label || item.display_name || item.name || '',
+              latitude: Number(item.latitude ?? item.lat),
+              longitude: Number(item.longitude ?? item.lon),
+            }))
+            .filter((item) => item.label && Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
+        : []
+
+      cacheRef.current.set(normalizedQuery, normalizedSuggestions)
+      setSuggestions(normalizedSuggestions)
+    } catch (error) {
+      if (requestIdRef.current === requestId) {
+        setSuggestions([])
+        setSearchError(error.message || 'Não foi possível buscar endereços agora.')
       }
-
-      setIsLoading(true)
-      setSearchError('')
-
-      try {
-        const data = await geocodificarEndereco(query)
-
-        if (requestIdRef.current !== requestId) {
-          return
-        }
-
-        const normalizedSuggestions = Array.isArray(data)
-          ? data
-              .map((item) => ({
-                id: item.place_id,
-                label: item.label || item.display_name || item.name || '',
-                latitude: Number(item.latitude ?? item.lat),
-                longitude: Number(item.longitude ?? item.lon),
-              }))
-              .filter((item) => item.label && Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
-          : []
-
-        cacheRef.current.set(normalizedQuery, normalizedSuggestions)
-        setSuggestions(normalizedSuggestions)
-      } catch (error) {
-        if (requestIdRef.current === requestId) {
-          setSuggestions([])
-          setSearchError(error.message || 'Não foi possível buscar endereços agora.')
-        }
-      } finally {
-        if (requestIdRef.current === requestId) {
-          setIsLoading(false)
-        }
-      }
-    }, 500)
-
-    return () => clearTimeout(timeoutId)
-  }, [value])
+    } finally {
+      if (requestIdRef.current === requestId) setIsLoading(false)
+    }
+  }
 
   const handleSelect = (suggestion) => {
-    skipNextSearchRef.current = true
     onChange(suggestion.label)
     onSelect?.(suggestion)
     setSuggestions([])
     setSearchError('')
+    setHasSearched(false)
     setIsLoading(false)
     setIsOpen(false)
   }
@@ -85,7 +74,7 @@ function AddressAutocomplete({ value, onChange, onSelect, placeholder = 'Rua, Ba
   const query = value.trim()
   const visibleSuggestions = query.length >= 3 ? suggestions : []
   const showSuggestions = isOpen && visibleSuggestions.length > 0
-  const showEmptyState = isOpen && !isLoading && !searchError && query.length >= 3 && visibleSuggestions.length === 0
+  const showEmptyState = isOpen && hasSearched && !isLoading && !searchError && visibleSuggestions.length === 0
 
   return (
     <div className="address-autocomplete">
@@ -93,24 +82,36 @@ function AddressAutocomplete({ value, onChange, onSelect, placeholder = 'Rua, Ba
         <input
           type="text"
           placeholder={placeholder}
-          aria-label="Buscar endereço do projeto"
+          aria-label="Endereço do projeto"
           value={value}
           onChange={(event) => {
-            const nextValue = event.target.value
-            onChange(nextValue)
-            if (nextValue.trim().length < 3) {
-              setSuggestions([])
-              setSearchError('')
-            }
+            onChange(event.target.value)
+            setSuggestions([])
+            setSearchError('')
+            setHasSearched(false)
             setIsOpen(true)
           }}
-          onFocus={() => setIsOpen(true)}
-          onBlur={() => {
-            window.setTimeout(() => setIsOpen(false), 150)
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              void handleSearch()
+            }
           }}
+          onFocus={() => setIsOpen(true)}
+          onBlur={() => window.setTimeout(() => setIsOpen(false), 150)}
           autoComplete="off"
         />
-        {isLoading && <small className="form-note" role="status" aria-live="polite">Buscando sugestões de endereço...</small>}
+        <button
+          type="button"
+          className="address-search-button"
+          aria-label="Buscar endereços no OpenStreetMap"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => void handleSearch()}
+          disabled={isLoading}
+        >
+          {isLoading ? 'Buscando…' : 'Buscar endereço'}
+        </button>
+        {isLoading && <small className="form-note" role="status" aria-live="polite">Consultando sugestões de endereço...</small>}
       </div>
 
       {showSuggestions && (
@@ -134,9 +135,12 @@ function AddressAutocomplete({ value, onChange, onSelect, placeholder = 'Rua, Ba
       {searchError && <small className="form-note" role="alert">{searchError}</small>}
       {showEmptyState && (
         <small className="form-note">
-          Nenhum endereço encontrado. Tente buscar por cidade, bairro ou rua próxima. Alguns pontos de referência podem não estar cadastrados no mapa. Exemplo: São Miguel dos Campos, AL.
+          Nenhum endereço encontrado. Tente buscar por cidade, bairro ou rua próxima.
         </small>
       )}
+      <small className="form-note">
+        O texto pesquisado é enviado ao <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> / Nominatim para sugerir endereços. Evite informar endereço residencial.
+      </small>
     </div>
   )
 }

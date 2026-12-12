@@ -1,20 +1,12 @@
 from django.conf import settings
 from django.contrib.gis.db import models
 from django.contrib.gis.db.models import PointField
+from sigeo_core.domain_choices import EVENT_CATEGORY_CHOICES
 
 
 class EventoSocial(models.Model):
 
-    CATEGORIA_CHOICES = [
-        ('saude', 'Saúde'),
-        ('educacao', 'Educação'),
-        ('cultura', 'Cultura'),
-        ('esporte', 'Esporte'),
-        ('assistencia_social', 'Assistência Social'),
-        ('meio_ambiente', 'Meio Ambiente'),
-        ('tecnologia', 'Tecnologia'),
-        ('outro', 'Outro'),
-    ]
+    CATEGORIA_CHOICES = EVENT_CATEGORY_CHOICES
 
     titulo = models.CharField(max_length=200)
     
@@ -39,6 +31,8 @@ class EventoSocial(models.Model):
     link_comprovacao = models.URLField(max_length=500, blank=True, null=True)
 
     cancelado = models.BooleanField(default=False)
+
+    habilidades_desejadas = models.JSONField(default=list, blank=True)
 
     class Meta:
         verbose_name = 'Evento Social'
@@ -71,6 +65,7 @@ class Inscricao(models.Model):
     
     data_inscricao = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='confirmada')
+    motivo_cancelamento = models.CharField(max_length=32, blank=True, default='')
 
     class Meta:
         unique_together = ['participante', 'evento']

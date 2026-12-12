@@ -1,37 +1,18 @@
-import json
-from urllib.error import URLError, HTTPError
-from urllib.parse import quote
-from urllib.request import Request, urlopen
-
 from django.contrib.gis.geos import Point
+from django.db import transaction
 from rest_framework import serializers
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
+from .services import inscrever_participante, pode_avaliar_inscricao
+from .geocoding import search_nominatim
+from sigeo_core.normalization import normalize_string_list
 
 
 def geocode_endereco(endereco):
-    query = quote(endereco.strip())
+    query = " ".join(endereco.split())
     if not query:
         raise serializers.ValidationError({'endereco': 'Informe um endereço válido.'})
 
-    url = (
-        'https://nominatim.openstreetmap.org/search'
-        f'?format=jsonv2&addressdetails=1&limit=1&q={query}'
-    )
-    request = Request(
-        url,
-        headers={
-            'Accept-Language': 'pt-BR',
-            'User-Agent': 'SIGEO-PS/1.0',
-        },
-    )
-
-    try:
-        with urlopen(request, timeout=10) as response:
-            payload = json.loads(response.read().decode('utf-8'))
-    except (URLError, HTTPError, TimeoutError, ValueError):
-        raise serializers.ValidationError({
-            'endereco': 'Não foi possível consultar o mapa agora. Tente novamente em instantes.',
-        })
+    payload = search_nominatim(query, limit=1)
 
     if not payload:
         raise serializers.ValidationError({
@@ -51,13 +32,44 @@ def geocode_endereco(endereco):
     endereco_normalizado = first_result.get('display_name') or endereco.strip()
     return endereco_normalizado, Point(longitude, latitude, srid=4326)
 
+
+class RecommendedEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EventoSocial
+        fields = [
+            "id",
+            "titulo",
+            "descricao",
+            "categoria",
+            "data_hora",
+            "endereco_texto",
+            "vagas",
+            "habilidades_desejadas",
+        ]
+
+
+class RecommendationResultSerializer(serializers.Serializer):
+    evento = RecommendedEventSerializer(read_only=True)
+    pontuacao = serializers.FloatField(allow_null=True)
+    detalhamento = serializers.DictField()
+    pesos_normalizados = serializers.DictField()
+    justificativas = serializers.ListField(child=serializers.CharField())
+    dimensoes_nao_avaliadas = serializers.ListField(child=serializers.CharField())
+
 class EventoSocialSerializer(serializers.ModelSerializer):
+    descricao = serializers.CharField(max_length=5000)
     endereco = serializers.CharField(required=False, allow_blank=True)
     link_comprovacao = serializers.URLField(required=False, allow_blank=True, allow_null=True)
     latitude = serializers.FloatField(write_only=True, required=False)
     longitude = serializers.FloatField(write_only=True, required=False)
-    organizador = serializers.HiddenField(default=serializers.CurrentUserDefault())
+    organizador = serializers.PrimaryKeyRelatedField(read_only=True)
     inscritos = serializers.SerializerMethodField()
+    habilidades_desejadas = serializers.ListField(
+        child=serializers.CharField(max_length=80),
+        required=False,
+        allow_empty=True,
+        max_length=20,
+    )
 
     class Meta:
         model = EventoSocial
@@ -73,6 +85,7 @@ class EventoSocialSerializer(serializers.ModelSerializer):
             'localizacao',
             'endereco_texto',
             'link_comprovacao',
+            'habilidades_desejadas',
             'criado_em',
             'organizador',
             'latitude',
@@ -102,7 +115,25 @@ class EventoSocialSerializer(serializers.ModelSerializer):
 
         return super().create(validated_data)
 
+    def validate_habilidades_desejadas(self, value):
+        try:
+            return normalize_string_list(value, max_items=20, max_length=80)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    @transaction.atomic
     def update(self, instance, validated_data):
+        if 'vagas' in validated_data:
+            instance = EventoSocial.objects.select_for_update().get(pk=instance.pk)
+            inscricoes_confirmadas = Inscricao.objects.filter(
+                evento=instance,
+                status='confirmada',
+            ).count()
+            if validated_data['vagas'] < inscricoes_confirmadas:
+                raise serializers.ValidationError({
+                    'vagas': 'O número de vagas não pode ficar abaixo das inscrições confirmadas.'
+                })
+
         endereco = validated_data.pop('endereco', '').strip()
         latitude = validated_data.pop('latitude', None)
         longitude = validated_data.pop('longitude', None)
@@ -130,11 +161,12 @@ class InscricaoSerializer(serializers.ModelSerializer):
 
     evento_titulo = serializers.CharField(source='evento.titulo', read_only=True)
     evento_data = serializers.DateTimeField(source='evento.data_hora', read_only=True)
+    pode_avaliar = serializers.SerializerMethodField()
 
     class Meta:
         model = Inscricao
-        fields = ['id', 'evento', 'evento_titulo', 'evento_data', 'participante', 'participante_nome', 'participante_email', 'status', 'data_inscricao']
-        read_only_fields = ['status', 'data_inscricao']
+        fields = ['id', 'evento', 'evento_titulo', 'evento_data', 'participante', 'participante_nome', 'participante_email', 'status', 'motivo_cancelamento', 'data_inscricao', 'pode_avaliar']
+        read_only_fields = ['status', 'motivo_cancelamento', 'data_inscricao']
         
         validators = []
 
@@ -145,32 +177,19 @@ class InscricaoSerializer(serializers.ModelSerializer):
     def get_participante_email(self, obj):
         return obj.participante.email or "E-mail não cadastrado"
 
+    def get_pode_avaliar(self, obj):
+        request = self.context.get('request')
+        return bool(request and request.user.pk == obj.participante_id and pode_avaliar_inscricao(obj))
+
     def create(self, validated_data):
-        evento = validated_data['evento']
-        participante = validated_data['participante']
-        
-        inscricoes_confirmadas = Inscricao.objects.filter(
-            evento=evento, 
-            status='confirmada'
-        ).count()
-
-        novo_status = 'pendente' if inscricoes_confirmadas >= evento.vagas else 'confirmada'
-
-        inscricao_existente = Inscricao.objects.filter(evento=evento, participante=participante).first()
-
-        if inscricao_existente:
-            if inscricao_existente.status == 'cancelada':
-                inscricao_existente.status = novo_status
-                inscricao_existente.save()
-                return inscricao_existente
-            else:
-                raise serializers.ValidationError({"detalhe": "Já estás inscrito neste evento."})
-
-        validated_data['status'] = novo_status
-        return super().create(validated_data)
+        return inscrever_participante(
+            evento_id=validated_data["evento"].pk,
+            participante=validated_data["participante"],
+        )
 
 
 class AvaliacaoEventoSerializer(serializers.ModelSerializer):
+    comentario = serializers.CharField(max_length=2000, required=False, allow_blank=True)
     participante = serializers.HiddenField(default=serializers.CurrentUserDefault())
 
     class Meta:
@@ -179,6 +198,9 @@ class AvaliacaoEventoSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'evento', 'criado_em', 'atualizado_em']
 
     def validate_nota(self, value):
+        raw_value = self.initial_data.get('nota')
+        if type(raw_value) is not int:
+            raise serializers.ValidationError('A nota deve ser um número inteiro de 1 a 5.')
         if value < 1 or value > 5:
             raise serializers.ValidationError('A nota deve estar entre 1 e 5.')
         return value

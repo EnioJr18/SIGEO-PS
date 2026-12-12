@@ -1,25 +1,39 @@
-import json
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
-
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Avg, Count
 from django.utils import timezone
 from rest_framework import generics, filters, status
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
-from .serializers import AvaliacaoEventoSerializer, EventoSocialSerializer, InscricaoSerializer
+from .serializers import (
+    AvaliacaoEventoSerializer,
+    EventoSocialSerializer,
+    InscricaoSerializer,
+    RecommendationResultSerializer,
+)
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
-from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.exceptions import PermissionDenied, ValidationError
+import math
+from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from rest_framework.views import APIView
+from apps.users.permissions import (
+    IsCommonParticipant,
+    IsEventOwnerOrAdmin,
+    IsOrganizerAdminOrReadOnly,
+    IsOrganizerOrAdmin,
+)
+from .services import cancelar_inscricao, pode_avaliar_inscricao
+from sigeo_core.throttling import ScopedRateLimitMixin
+from .geocoding import search_nominatim
+from .recommendations import calcular_recomendacoes
 
 
-class GeocodificarEnderecoView(APIView):
+class GeocodificarEnderecoView(ScopedRateLimitMixin, APIView):
     permission_classes = []
+    rate_limit_scope = "geocoding"
 
     def get(self, request):
         query = (request.query_params.get('q') or '').strip()
@@ -27,30 +41,7 @@ class GeocodificarEnderecoView(APIView):
         if len(query) < 3:
             return Response([])
 
-        params = urlencode({
-            'format': 'jsonv2',
-            'addressdetails': 1,
-            'limit': 5,
-            'countrycodes': 'br',
-            'q': query,
-        })
-        url = f'https://nominatim.openstreetmap.org/search?{params}'
-        nominatim_request = Request(
-            url,
-            headers={
-                'Accept-Language': 'pt-BR',
-                'User-Agent': 'SIGEO-PS/1.0 (academic project)',
-            },
-        )
-
-        try:
-            with urlopen(nominatim_request, timeout=8) as response:
-                payload = json.loads(response.read().decode('utf-8'))
-        except (HTTPError, URLError, TimeoutError, ValueError):
-            return Response(
-                {'detail': 'Não foi possível buscar endereços agora. Tente novamente em instantes.'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+        payload = search_nominatim(query, limit=5)
 
         suggestions = []
         for item in payload if isinstance(payload, list) else []:
@@ -74,14 +65,23 @@ class GeocodificarEnderecoView(APIView):
         return Response(suggestions)
 
 
-class EventoSocialListCreateView(generics.ListCreateAPIView):
+class EventoSocialListCreateView(ScopedRateLimitMixin, generics.ListCreateAPIView):
     queryset = EventoSocial.objects.all()
     serializer_class = EventoSocialSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsOrganizerAdminOrReadOnly]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['categoria']
     search_fields = ['titulo', 'descricao']
     ordering_fields = ['data_hora', 'criado_em']
+    rate_limit_scope = "event_write"
+    rate_limit_methods = {"POST"}
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        owner = get_user_model().objects.select_for_update().get(pk=self.request.user.pk)
+        if not owner.is_active:
+            raise PermissionDenied("Conta desativada.")
+        serializer.save(organizador=self.request.user)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -90,24 +90,71 @@ class EventoSocialListCreateView(generics.ListCreateAPIView):
         lon = self.request.query_params.get('lon')
         raio = self.request.query_params.get('raio')
 
-        if lat and lon and raio:
-            ponto_usuario = Point(float(lon), float(lat), srid=4326)
+        if any(value is not None for value in (lat, lon, raio)):
+            if not all(value is not None and value.strip() for value in (lat, lon, raio)):
+                raise ValidationError({'localizacao': 'Informe lat, lon e raio juntos.'})
+            try:
+                latitude, longitude, radius = (float(value) for value in (lat, lon, raio))
+            except ValueError as exc:
+                raise ValidationError({'localizacao': 'Informe valores numéricos para lat, lon e raio.'}) from exc
+            if not all(math.isfinite(value) for value in (latitude, longitude, radius)):
+                raise ValidationError({'localizacao': 'Informe valores finitos para lat, lon e raio.'})
+            if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+                raise ValidationError({'localizacao': 'Latitude ou longitude fora dos limites geográficos.'})
+            if not 0 < radius <= 500:
+                raise ValidationError({'raio': 'O raio deve ser maior que zero e no máximo 500 km.'})
+            ponto_usuario = Point(longitude, latitude, srid=4326)
             queryset = queryset.filter(
-                localizacao__distance_lte=(ponto_usuario, D(km=float(raio)))
+                localizacao__distance_lte=(ponto_usuario, D(km=radius))
             )
 
         return queryset
         
 
 
-class EventoSocialDetailView(generics.RetrieveUpdateDestroyAPIView):
+class EventoSocialDetailView(ScopedRateLimitMixin, generics.RetrieveUpdateDestroyAPIView):
     queryset = EventoSocial.objects.all()
     serializer_class = EventoSocialSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsEventOwnerOrAdmin]
+    rate_limit_scope = "event_write"
+    rate_limit_methods = {"PUT", "PATCH", "DELETE"}
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        # O serviço de inscrições usa o mesmo bloqueio do evento.
+        self.queryset = EventoSocial.objects.select_for_update()
+        evento = self.get_object()
+        if (
+            Inscricao.objects.filter(evento=evento).exists()
+            or AvaliacaoEvento.objects.filter(evento=evento).exists()
+        ):
+            return Response(
+                {
+                    "code": "event_deletion_conflict",
+                    "detail": "Este projeto possui inscrições ou avaliações e não pode ser excluído.",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        self.perform_destroy(evento)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class InscreverEventoView(APIView):
-    permission_classes = [IsAuthenticated]
+class EventosRecomendadosView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsAuthenticated, IsCommonParticipant]
+
+    def get(self, request):
+        recommendation_data = calcular_recomendacoes(request.user)
+        recommendation_data["resultados"] = RecommendationResultSerializer(
+            recommendation_data["resultados"],
+            many=True,
+        ).data
+        return Response(recommendation_data)
+
+
+class InscreverEventoView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "enrollment"
+    rate_limit_methods = {"POST"}
 
     def post(self, request):
         # Tenta pegar o ID do evento que o React enviou no pacote (suporta 'evento' ou 'evento_id')
@@ -116,65 +163,102 @@ class InscreverEventoView(APIView):
         if not evento_id:
             return Response({"error": "ID do evento não fornecido no corpo da requisição."}, status=status.HTTP_400_BAD_REQUEST)
         
-        # Pega o evento no banco de dados
+        # Retain the existing 404 response for an unknown event ID.
         evento = get_object_or_404(EventoSocial, id=evento_id)
+        serializer = InscricaoSerializer(
+            data={"evento": evento.pk},
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        inscricao = serializer.save(participante=request.user)
 
-        if evento.organizador == request.user:
-            return Response({"error": "Você não pode se inscrever no seu próprio evento."},status=status.HTTP_400_BAD_REQUEST)
-        
-        # Verifica se o banco de dados JÁ TEM essa inscrição salva
-        if Inscricao.objects.filter(participante=request.user, evento=evento).exists():
-            return Response({"error": "Você já está inscrito neste evento."}, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Se chegou até aqui, cria a inscrição tranquilamente com o usuário logado
-        Inscricao.objects.create(participante=request.user, evento=evento)
-        
-        return Response({"mensagem": "Inscrição confirmada com sucesso!"}, status=status.HTTP_201_CREATED)
+        mensagem = (
+            "Inscrição confirmada com sucesso!"
+            if inscricao.status == "confirmada"
+            else "Você entrou na lista de espera."
+        )
+        return Response(
+            {
+                "mensagem": mensagem,
+                "status": inscricao.status,
+                "inscricao": InscricaoSerializer(inscricao).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 class MinhasInscricoesView(generics.ListAPIView):
     serializer_class = InscricaoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommonParticipant]
 
     def get_queryset(self):
-        return Inscricao.objects.filter(participante=self.request.user)
+        return Inscricao.objects.filter(participante=self.request.user).select_related('evento', 'participante')
     
 
-class CancelarInscricaoView(APIView):
-    permission_classes = [IsAuthenticated]
+class CancelarInscricaoView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "enrollment"
+    rate_limit_methods = {"DELETE"}
 
     def delete(self, request, evento_id):
-        # Busca a inscrição específica deste usuário para este evento
-        inscricao = get_object_or_404(Inscricao, evento_id=evento_id, participante=request.user)
+        inscricao, promovida = cancelar_inscricao(
+            evento_id=evento_id,
+            participante=request.user,
+        )
 
-        # Deleta a inscrição do banco de dados (libera a vaga e permite nova inscrição futura)
-        inscricao.delete()
-
-        return Response({"mensagem": "Inscrição cancelada com sucesso!"},status=status.HTTP_200_OK)
+        return Response(
+            {
+                "mensagem": "Inscrição cancelada com sucesso!",
+                "status": inscricao.status,
+                "promovida": {"status": promovida.status} if promovida else None,
+            },
+            status=status.HTTP_200_OK,
+        )
     
 
 class InscricoesRecebidasView(generics.ListAPIView):
     serializer_class = InscricaoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOrganizerOrAdmin]
 
     def get_queryset(self):
-        return Inscricao.objects.filter(evento__organizador=self.request.user)
+        evento_id = self.request.query_params.get('evento')
+        eventos_autorizados = EventoSocial.objects.all()
+        if self.request.user.role != 'admin':
+            eventos_autorizados = eventos_autorizados.filter(organizador=self.request.user)
+
+        inscricoes = Inscricao.objects.filter(
+            evento__in=eventos_autorizados,
+        ).select_related('participante', 'evento')
+        if evento_id is not None:
+            if (
+                not evento_id.isascii()
+                or not evento_id.isdecimal()
+                or len(evento_id) > 19
+                or int(evento_id) < 1
+            ):
+                raise ValidationError({'evento': 'Informe um ID de evento válido.'})
+            evento = get_object_or_404(eventos_autorizados, pk=int(evento_id))
+            return inscricoes.filter(evento=evento)
+
+        return inscricoes
 
 
-class AvaliarEventoView(APIView):
-    permission_classes = [IsAuthenticated]
+class AvaliarEventoView(ScopedRateLimitMixin, APIView):
+    permission_classes = [IsCommonParticipant]
+    rate_limit_scope = "evaluation"
 
+    @transaction.atomic
     def post(self, request, evento_id):
+        if not get_user_model().objects.select_for_update().get(pk=request.user.pk).is_active:
+            raise PermissionDenied("Conta desativada.")
         evento = get_object_or_404(EventoSocial, id=evento_id)
-
-        participou = Inscricao.objects.filter(
+        inscricao = Inscricao.objects.filter(
             evento=evento,
             participante=request.user,
-            status='confirmada',
-        ).exists()
+        ).first()
 
-        if not participou:
+        if not inscricao or not pode_avaliar_inscricao(inscricao):
             return Response(
-                {"detail": "Você precisa ter uma inscrição confirmada para avaliar este projeto."},
+                {"detail": "Só é possível avaliar projetos realizados, não cancelados e com inscrição confirmada."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -196,14 +280,24 @@ class AvaliarEventoView(APIView):
         return Response(serializer.data, status=response_status)
 
 
+class MinhasAvaliacoesView(generics.ListAPIView):
+    serializer_class = AvaliacaoEventoSerializer
+    permission_classes = [IsCommonParticipant]
+
+    def get_queryset(self):
+        return AvaliacaoEvento.objects.filter(participante=self.request.user).order_by('-criado_em')
+
+
 class ImpactoSocialView(APIView):
-    permission_classes = []
+    permission_classes = [IsOrganizerOrAdmin]
 
     def get(self, request):
         hoje = timezone.now()
         eventos = EventoSocial.objects.all()
-        inscricoes_confirmadas = Inscricao.objects.filter(status='confirmada')
-        avaliacoes = AvaliacaoEvento.objects.all()
+        if request.user.role != 'admin' or not request.user.is_staff:
+            eventos = eventos.filter(organizador=request.user)
+        inscricoes_confirmadas = Inscricao.objects.filter(evento__in=eventos, status='confirmada')
+        avaliacoes = AvaliacaoEvento.objects.filter(evento__in=eventos)
         User = get_user_model()
 
         categorias = list(
@@ -222,11 +316,12 @@ class ImpactoSocialView(APIView):
         media_avaliacao = avaliacoes.aggregate(media=Avg('nota'))['media']
 
         return Response({
+            'escopo': 'global' if request.user.role == 'admin' and request.user.is_staff else 'organizador',
             'total_projetos': eventos.count(),
             'total_inscricoes_confirmadas': inscricoes_confirmadas.count(),
             'participantes_unicos': inscricoes_confirmadas.values('participante').distinct().count(),
-            'total_organizadores': User.objects.filter(role='organizador').count(),
-            'eventos_realizados': eventos.filter(data_hora__lt=hoje).count(),
+            'total_organizadores': User.objects.filter(role='organizador').count() if request.user.role == 'admin' and request.user.is_staff else 1,
+            'eventos_realizados': eventos.filter(data_hora__lt=hoje, cancelado=False).count(),
             'proximos_eventos': proximos_eventos,
             'categorias': [
                 {

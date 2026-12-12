@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardList, Edit3, Plus, Trash2, Users } from 'lucide-react';
 import { getInscricoesRecebidas, deleteEvento } from '../api';
+import { deleteEventAndUpdate, eventDeletionErrorMessage } from '../eventDeletion.js';
 import Button from '../components/ui/Button.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
@@ -41,13 +42,16 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
     );
   }
 
-  // Agrupa os IDs para saber quantas pessoas estão em cada evento
+  // Mantém projetos com histórico, mas conta somente inscrições ativas.
   const contagemPorEvento = inscricoes.reduce((acc, inscricao) => {
-    acc[inscricao.evento] = (acc[inscricao.evento] || 0) + 1;
+    acc[inscricao.evento] = acc[inscricao.evento] || 0;
+    if (inscricao.status !== 'cancelada') {
+      acc[inscricao.evento] += 1;
+    }
     return acc;
   }, {});
   const totalProjetos = Object.keys(contagemPorEvento).length;
-  const totalInscritos = inscricoes.length;
+  const totalInscritos = inscricoes.filter((inscricao) => inscricao.status !== 'cancelada').length;
 
   const handleConfirmarExclusao = async () => {
     if (!eventoParaExcluir) return;
@@ -56,16 +60,18 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
     setErroAcao('');
 
     try {
-      await deleteEvento(eventoParaExcluir.id);
-      await onEventosChanged?.();
-      setInscricoes((current) => (
-        Array.isArray(current)
-          ? current.filter((inscricao) => String(inscricao.evento) !== String(eventoParaExcluir.id))
-          : current
-      ));
+      await deleteEventAndUpdate(eventoParaExcluir.id, {
+        deleteEvent: deleteEvento,
+        refreshEvents: onEventosChanged,
+        removeEnrollmentRows: (eventId) => setInscricoes((current) => (
+          Array.isArray(current)
+            ? current.filter((inscricao) => String(inscricao.evento) !== String(eventId))
+            : current
+        )),
+      });
       setEventoParaExcluir(null);
     } catch (error) {
-      setErroAcao(error.message || "Não foi possível excluir o projeto.");
+      setErroAcao(eventDeletionErrorMessage(error));
       setEventoParaExcluir(null);
     } finally {
       setIsDeleting(false);
@@ -110,7 +116,7 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
           </div>
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition-shadow">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Inscritos recebidos</span>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Inscrições ativas</span>
               <Users aria-hidden="true" className="w-5 h-5 text-blue-600" />
             </div>
             <strong className="text-3xl font-extrabold text-slate-900">{totalInscritos}</strong>
@@ -184,11 +190,11 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
                     </div>
 
                     {/* Botões de Ação */}
-                    <div className="col-span-12 md:col-span-4 flex items-center gap-2 mt-4 md:mt-0 justify-start md:justify-center">
+                    <div className="col-span-12 md:col-span-4 flex flex-wrap items-center gap-2 mt-4 md:mt-0 justify-start md:justify-center">
                       <Button
                         onClick={() => navigate(`/painel/lista/${eventoId}`)}
                         size="sm"
-                        className="flex-1 md:flex-none bg-slate-900 hover:bg-slate-800"
+                        className="flex-1 min-w-28 md:flex-none bg-slate-900 hover:bg-slate-800"
                       >
                         <Users aria-hidden="true" className="w-3.5 h-3.5" />
                         Ver inscritos
@@ -197,7 +203,7 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
                         onClick={() => navigate(`/editar-evento/${eventoId}`)}
                         variant="secondary"
                         size="sm"
-                        className="flex-1 md:flex-none"
+                        className="flex-1 min-w-24 md:flex-none"
                       >
                         <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                         Editar
@@ -224,7 +230,7 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
       <ConfirmDialog
         open={Boolean(eventoParaExcluir)}
         title="Excluir projeto?"
-        description="Essa ação removerá o projeto e pode afetar inscrições vinculadas."
+        description="Projetos com inscrições ou avaliações não podem ser excluídos."
         confirmLabel="Excluir projeto"
         cancelLabel="Voltar"
         variant="danger"

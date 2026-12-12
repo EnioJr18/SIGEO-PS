@@ -210,13 +210,13 @@ export default function DashboardImpacto() {
         <div className="mb-10 rounded-3xl border border-white/10 bg-gradient-to-r from-slate-900 via-blue-950 to-emerald-950 p-6 text-white shadow-2xl shadow-slate-950/40 md:p-8">
           <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold text-emerald-100">
             <BarChart3 aria-hidden="true" className="h-4 w-4" />
-            Dados reais do sistema
+            {data?.escopo === 'global' ? 'Dados gerais do sistema' : 'Dados dos seus projetos'}
           </span>
           <h1 className="mb-2 text-3xl font-extrabold tracking-tight md:text-5xl">
             Impacto Social
           </h1>
           <p className="max-w-2xl text-lg text-blue-100">
-            Visão geral de projetos, inscrições, participantes e avaliações registradas no SIGEO-PS.
+            {data?.escopo === 'global' ? 'Visão geral de projetos, inscrições, participantes e avaliações registradas no SIGEO-PS.' : 'Visão dos projetos que você organiza, suas inscrições e avaliações.'}
           </p>
         </div>
 
@@ -281,7 +281,7 @@ export default function DashboardImpacto() {
                     <PieChart aria-hidden="true" className="h-6 w-6 text-blue-300" />
                     Distribuição por categoria
                   </h2>
-                  <p className="mt-2 text-sm text-slate-400">Participação de cada categoria no conjunto de projetos cadastrados.</p>
+                  <p className="mt-2 text-sm text-slate-400">Participação de cada categoria nos projetos deste painel.</p>
                 </div>
                 <CategoryChart categorias={categorias} />
               </section>
@@ -296,7 +296,7 @@ export default function DashboardImpacto() {
                     <CalendarDays aria-hidden="true" className="h-6 w-6 text-emerald-300" />
                   Próximos projetos
                   </h2>
-                  <p className="mt-2 text-sm text-slate-400">Projetos futuros publicados no sistema.</p>
+                  <p className="mt-2 text-sm text-slate-400">Projetos futuros incluídos neste painel.</p>
                 </div>
                 <span className="text-sm font-semibold text-slate-400">{formatNumber(proximosEventos.length)} listados</span>
               </div>
