@@ -17,6 +17,7 @@ if MODE in {'development', 'docker'}:
     environ.Env.read_env(BASE_DIR / '.env')
 
 PRODUCTION = MODE == 'production'
+SIGEO_MAINTENANCE_MODE = env.bool('SIGEO_MAINTENANCE_MODE', default=False)
 SECRET_KEY = signing_secret(env.str('SECRET_KEY', default=''), MODE)
 DEBUG = env.bool('DEBUG', default=MODE in {'development', 'docker'})
 if PRODUCTION and DEBUG:
@@ -116,6 +117,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'sigeo_core.maintenance.MaintenanceModeMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.middleware.common.CommonMiddleware',
