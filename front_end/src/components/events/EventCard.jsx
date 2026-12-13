@@ -41,6 +41,11 @@ export default function EventCard({ evento, onDetails, tone = 'emerald', childre
 
       <div className="p-6 flex flex-col flex-grow">
         <div className="mb-4">
+          {evento.demonstrativo && (
+            <span className="mb-3 inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900 ring-1 ring-amber-200">
+              Evento demonstrativo
+            </span>
+          )}
           <h3 className={`text-xl font-bold text-slate-800 mb-3 ${titleClass} transition-colors leading-tight`}>
             {evento.titulo}
           </h3>

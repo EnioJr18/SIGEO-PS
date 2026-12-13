@@ -8,7 +8,7 @@ import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import useDialogFocus from '../components/ui/useDialogFocus.js';
 import RecomendacoesParticipante from '../components/recommendations/RecomendacoesParticipante.jsx';
-import { getLinkComprovacao } from '../utils/eventos.js';
+import { getLinkComprovacao, isUpcomingEvent } from '../utils/eventos.js';
 
 const categoryOptions = [
   { value: '', label: 'Todas as causas' },
@@ -16,7 +16,7 @@ const categoryOptions = [
   { value: 'saude', label: 'Saúde' },
   { value: 'tecnologia', label: 'Tecnologia' },
   { value: 'meio_ambiente', label: 'Meio Ambiente' },
-  { value: 'causa_animal', label: 'Causa Animal' },
+  { value: 'esporte', label: 'Esporte' },
   { value: 'assistencia_social', label: 'Assistência Social' },
   { value: 'cultura', label: 'Cultura' },
   { value: 'outro', label: 'Outros' },
@@ -49,6 +49,8 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
 
     return matchesSearch && matchesCategory;
   });
+  const upcomingEventos = filteredEventos.filter((evento) => isUpcomingEvent(evento));
+  const previousEventos = filteredEventos.filter((evento) => !isUpcomingEvent(evento));
 
   const clearFilters = () => {
     setSearchTerm('');
@@ -159,15 +161,28 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
             )}
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {filteredEventos.map((evento) => (
-              <EventCard
-                key={evento.id}
-                evento={evento}
-                onDetails={setEventoSelecionado}
-                tone="blue"
-              />
-            ))}
+          <div className="space-y-12">
+            {upcomingEventos.length > 0 && (
+              <section aria-label="Próximos projetos">
+                <h2 className="mb-5 text-2xl font-bold text-slate-900">Próximos projetos</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                  {upcomingEventos.map((evento) => (
+                    <EventCard key={evento.id} evento={evento} onDetails={setEventoSelecionado} tone="blue" />
+                  ))}
+                </div>
+              </section>
+            )}
+            {previousEventos.length > 0 && (
+              <section aria-label="Histórico e eventos indisponíveis">
+                <h2 className="mb-2 text-2xl font-bold text-slate-900">Histórico e eventos indisponíveis</h2>
+                <p className="mb-5 text-sm text-slate-600">Eventos passados ou cancelados ficam disponíveis para consulta.</p>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                  {previousEventos.map((evento) => (
+                    <EventCard key={evento.id} evento={evento} onDetails={setEventoSelecionado} tone="blue" />
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
 
@@ -203,6 +218,9 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
             </div>
 
             <div className="p-6 overflow-y-auto">
+              {eventoSelecionado.demonstrativo && (
+                <span className="mb-3 inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900 ring-1 ring-amber-200">Evento demonstrativo</span>
+              )}
               <h3 id="projeto-detalhes-titulo" className="text-2xl font-extrabold text-slate-900 mb-4">{eventoSelecionado.titulo}</h3>
               <p className="text-slate-600 mb-6 leading-relaxed">
                 {eventoSelecionado.descricao}
@@ -268,7 +286,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
               >
                 Voltar
               </button>
-              {canParticipate && <button
+              {canParticipate && (inscricaoAtiva || isUpcomingEvent(eventoSelecionado)) && <button
                 onClick={() => {
                   if (handleParticipar) handleParticipar(eventoSelecionado.id);
                 }}

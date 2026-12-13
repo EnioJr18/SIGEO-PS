@@ -17,3 +17,8 @@ export function getLinkComprovacao(evento) {
     return '';
   }
 }
+
+export function isUpcomingEvent(evento, now = Date.now()) {
+  const date = new Date(evento?.data_hora).getTime();
+  return evento?.cancelado !== true && Number.isFinite(date) && date > now;
+}
