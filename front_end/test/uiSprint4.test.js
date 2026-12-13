@@ -48,3 +48,15 @@ test('event cards keep category and location readable on narrow layouts', () => 
   assert.match(html, /Cidade de exemplo/);
   assert.doesNotMatch(html, /class="truncate"/);
 });
+
+test('only identified demonstration events receive the visual badge', () => {
+  const base = { id: 12, titulo: 'Projeto', categoria: 'cultura', vagas: 4 };
+  const demo = renderToStaticMarkup(createElement(EventCard, {
+    evento: { ...base, demonstrativo: true }, onDetails() {},
+  }));
+  const regular = renderToStaticMarkup(createElement(EventCard, {
+    evento: base, onDetails() {},
+  }));
+  assert.match(demo, /Evento demonstrativo/);
+  assert.doesNotMatch(regular, /Evento demonstrativo/);
+});

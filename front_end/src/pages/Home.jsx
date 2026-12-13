@@ -8,6 +8,7 @@ import {
   CircleDot,
   Code2,
   Compass,
+  Dumbbell,
   HandHeart,
   HeartPulse,
   Leaf,
@@ -15,7 +16,6 @@ import {
   Map,
   MapPin,
   Palette,
-  PawPrint,
   Plus,
   Search,
   SearchX,
@@ -30,7 +30,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import Input from '../components/ui/Input.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import useDialogFocus from '../components/ui/useDialogFocus.js';
-import { getLinkComprovacao } from '../utils/eventos.js';
+import { getLinkComprovacao, isUpcomingEvent } from '../utils/eventos.js';
 
 const valueHighlights = [
   { icon: Compass, label: 'Projetos no mapa' },
@@ -45,7 +45,7 @@ const categories = [
   { value: 'saude', label: 'Saúde', icon: HeartPulse },
   { value: 'tecnologia', label: 'Tecnologia', icon: Code2 },
   { value: 'meio_ambiente', label: 'Meio Ambiente', icon: Leaf },
-  { value: 'causa_animal', label: 'Causa Animal', icon: PawPrint },
+  { value: 'esporte', label: 'Esporte', icon: Dumbbell },
   { value: 'assistencia_social', label: 'Assistência Social', icon: HandHeart },
   { value: 'cultura', label: 'Cultura', icon: Palette },
   { value: 'outro', label: 'Outros', icon: ShieldCheck },
@@ -79,6 +79,7 @@ export default function Home({
     pendente: 'Lista de espera',
     cancelada: 'Inscrição cancelada',
   }[inscricaoEventoSelecionado?.status];
+  const featuredEventos = eventos.filter((evento) => isUpcomingEvent(evento)).slice(0, 6);
   return (
     <>
       {/* ========================================= */}
@@ -239,15 +240,15 @@ export default function Home({
 
           {isLoading ? (
             <LoadingState text="Carregando projetos..." />
-          ) : eventos.length === 0 ? (
+          ) : featuredEventos.length === 0 ? (
             <EmptyState
               icon={SearchX}
-              title="Nenhum projeto encontrado"
-              description="Tente buscar por outro termo ou explorar todas as causas disponíveis."
+              title="Nenhum projeto futuro em destaque"
+              description="Não há eventos futuros disponíveis em destaque. Consulte o histórico em Todos os Projetos."
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {eventos.slice(0, 6).map((evento) => (
+              {featuredEventos.map((evento) => (
                 <EventCard
                   key={evento.id}
                   evento={evento}
@@ -292,6 +293,9 @@ export default function Home({
 
             {/* Corpo do Modal */}
             <div className="p-6 overflow-y-auto">
+              {eventoSelecionado.demonstrativo && (
+                <span className="mb-3 inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900 ring-1 ring-amber-200">Evento demonstrativo</span>
+              )}
               <h3 id="evento-detalhes-titulo" className="text-2xl font-extrabold text-slate-900 mb-4">{eventoSelecionado.titulo}</h3>
               <p className="text-slate-600 mb-6 leading-relaxed">
                 {eventoSelecionado.descricao}
@@ -364,7 +368,7 @@ export default function Home({
               </button>
               
               {/* O Botão Mágico que muda de estado */}
-              {canParticipate && <button
+              {canParticipate && (inscricaoAtiva || isUpcomingEvent(eventoSelecionado)) && <button
                 onClick={() => {
                   if (handleParticipar) handleParticipar(eventoSelecionado.id);
                   // Removemos o setEventoSelecionado(null) daqui para o modal não fechar na cara do usuário!

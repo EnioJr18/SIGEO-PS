@@ -4,6 +4,7 @@ from rest_framework import serializers
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
 from .services import inscrever_participante, pode_avaliar_inscricao
 from .geocoding import search_nominatim
+from .demo import is_demo_event, preserve_demo_description, public_demo_description
 from sigeo_core.normalization import normalize_string_list
 
 
@@ -34,6 +35,16 @@ def geocode_endereco(endereco):
 
 
 class RecommendedEventSerializer(serializers.ModelSerializer):
+    demonstrativo = serializers.SerializerMethodField()
+
+    def get_demonstrativo(self, obj):
+        return is_demo_event(obj)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['descricao'] = public_demo_description(instance)
+        return data
+
     class Meta:
         model = EventoSocial
         fields = [
@@ -45,6 +56,7 @@ class RecommendedEventSerializer(serializers.ModelSerializer):
             "endereco_texto",
             "vagas",
             "habilidades_desejadas",
+            "demonstrativo",
         ]
 
 
@@ -57,6 +69,7 @@ class RecommendationResultSerializer(serializers.Serializer):
     dimensoes_nao_avaliadas = serializers.ListField(child=serializers.CharField())
 
 class EventoSocialSerializer(serializers.ModelSerializer):
+    demonstrativo = serializers.SerializerMethodField()
     descricao = serializers.CharField(max_length=5000)
     endereco = serializers.CharField(required=False, allow_blank=True)
     link_comprovacao = serializers.URLField(required=False, allow_blank=True, allow_null=True)
@@ -88,13 +101,28 @@ class EventoSocialSerializer(serializers.ModelSerializer):
             'habilidades_desejadas',
             'criado_em',
             'organizador',
+            'cancelado',
             'latitude',
             'longitude',
+            'demonstrativo',
         ]
-        read_only_fields = ['id', 'criado_em']
+        read_only_fields = ['id', 'criado_em', 'cancelado', 'demonstrativo']
         extra_kwargs = {
             'localizacao': {'read_only': True},
         }
+
+    def get_demonstrativo(self, obj):
+        return is_demo_event(obj)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['descricao'] = public_demo_description(instance)
+        return data
+
+    def update(self, instance, validated_data):
+        if 'descricao' in validated_data:
+            validated_data['descricao'] = preserve_demo_description(instance, validated_data['descricao'])
+        return super().update(instance, validated_data)
 
     def create(self, validated_data):
         endereco = validated_data.pop('endereco', '').strip()
