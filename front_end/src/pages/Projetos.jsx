@@ -9,6 +9,7 @@ import LoadingState from '../components/ui/LoadingState.jsx';
 import useDialogFocus from '../components/ui/useDialogFocus.js';
 import RecomendacoesParticipante from '../components/recommendations/RecomendacoesParticipante.jsx';
 import { getLinkComprovacao, isUpcomingEvent } from '../utils/eventos.js';
+import { orderProjects, projectPage } from '../utils/projectListing.js';
 
 const categoryOptions = [
   { value: '', label: 'Todas as causas' },
@@ -28,6 +29,8 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
   const detailsRef = useDialogFocus(Boolean(eventoSelecionado), () => setEventoSelecionado(null));
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [sortOrder, setSortOrder] = useState('date-asc');
+  const [page, setPage] = useState(1);
   const hasActiveFilters = Boolean(searchTerm.trim() || selectedCategory);
   const linkComprovacao = getLinkComprovacao(eventoSelecionado);
   const inscricaoEventoSelecionado = minhasInscricoes.find(
@@ -49,12 +52,15 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
 
     return matchesSearch && matchesCategory;
   });
-  const upcomingEventos = filteredEventos.filter((evento) => isUpcomingEvent(evento));
-  const previousEventos = filteredEventos.filter((evento) => !isUpcomingEvent(evento));
+  const orderedEventos = orderProjects(filteredEventos, sortOrder);
+  const pagination = projectPage(orderedEventos, page);
+  const upcomingEventos = pagination.items.filter((evento) => isUpcomingEvent(evento));
+  const previousEventos = pagination.items.filter((evento) => !isUpcomingEvent(evento));
 
   const clearFilters = () => {
     setSearchTerm('');
     setSelectedCategory('');
+    setPage(1);
   };
 
   return (
@@ -86,13 +92,13 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
 
         <div id="eventos" className="scroll-mt-24">
         <div className="bg-white border border-slate-200 rounded-3xl shadow-sm p-4 md:p-5 mb-8">
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem_auto] gap-3">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_14rem_14rem_auto] gap-3">
             <Input
               id="projetos-search"
               type="search"
               icon={Search}
               value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
+              onChange={(event) => { setSearchTerm(event.target.value); setPage(1); }}
               placeholder="Buscar por nome, descrição ou local..."
               inputClassName="rounded-2xl focus:border-emerald-600 focus:ring-emerald-600"
               aria-label="Buscar projetos por nome, descrição ou local"
@@ -103,7 +109,7 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
               <Filter aria-hidden="true" className="absolute left-4 w-5 h-5 text-slate-400" />
               <select
                 value={selectedCategory}
-                onChange={(event) => setSelectedCategory(event.target.value)}
+                onChange={(event) => { setSelectedCategory(event.target.value); setPage(1); }}
                 className="w-full appearance-none rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-12 pr-4 text-slate-700 outline-none transition-colors focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                 aria-label="Filtrar projetos por categoria"
               >
@@ -112,6 +118,18 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
                     {option.label}
                   </option>
                 ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
+              <span className="sr-only">Ordenar projetos</span>
+              <select aria-label="Ordenar projetos" value={sortOrder}
+                onChange={(event) => { setSortOrder(event.target.value); setPage(1); }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+                <option value="date-asc">Data mais próxima</option>
+                <option value="date-desc">Data mais distante</option>
+                <option value="name-asc">Nome A–Z</option>
+                <option value="name-desc">Nome Z–A</option>
               </select>
             </label>
 
@@ -132,6 +150,9 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
             <p>
               {filteredEventos.length} {filteredEventos.length === 1 ? 'projeto encontrado' : 'projetos encontrados'}
             </p>
+            {!isLoading && filteredEventos.length > 0 && (
+              <p>Mostrando {pagination.first}–{pagination.last} de {filteredEventos.length} projetos</p>
+            )}
             {hasActiveFilters && (
               <p className="text-blue-700 font-semibold">
                 Filtros ativos
@@ -184,6 +205,16 @@ export default function Projetos({ eventos, handleParticipar, minhasInscricoes =
               </section>
             )}
           </div>
+        )}
+
+        {!isLoading && pagination.totalPages > 1 && (
+          <nav aria-label="Paginação de projetos" className="mt-8 flex flex-wrap items-center justify-center gap-4">
+            <Button type="button" variant="secondary" disabled={pagination.current === 1}
+              onClick={() => setPage(pagination.current - 1)}>Anterior</Button>
+            <span className="text-sm font-semibold text-slate-700" aria-live="polite">Página {pagination.current} de {pagination.totalPages}</span>
+            <Button type="button" variant="secondary" disabled={pagination.current === pagination.totalPages}
+              onClick={() => setPage(pagination.current + 1)}>Próxima</Button>
+          </nav>
         )}
 
         {/* Botão extra de voltar no final da lista */}
