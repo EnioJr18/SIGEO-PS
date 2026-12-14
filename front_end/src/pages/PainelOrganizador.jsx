@@ -98,8 +98,9 @@ export default function PainelOrganizador({ eventos, onEventosChanged }) {
           </div>
           <Button
             onClick={() => navigate('/criar-evento')}
+            variant="primary"
             size="lg"
-            className="whitespace-nowrap bg-white text-emerald-900 hover:bg-emerald-50"
+            className="whitespace-nowrap"
           >
             <Plus aria-hidden="true" className="w-5 h-5" />
             Novo Projeto

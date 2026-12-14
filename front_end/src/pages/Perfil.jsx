@@ -135,7 +135,7 @@ export default function Perfil() {
                 />
               </div>
               <div className="flex flex-col sm:flex-row sm:justify-end gap-3 pt-4 border-t border-slate-100">
-                <Button type="submit" variant="secondary" size="lg" className="bg-slate-800 hover:bg-slate-700 text-white border-slate-800">
+                <Button type="submit" variant="dark" size="lg">
                   Salvar Alterações
                 </Button>
               </div>
