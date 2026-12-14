@@ -8,12 +8,14 @@ let vite;
 let Input;
 let ConfirmDialog;
 let EventCard;
+let Button;
 
 before(async () => {
   vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
   ({ default: Input } = await vite.ssrLoadModule('/src/components/ui/Input.jsx'));
   ({ default: ConfirmDialog } = await vite.ssrLoadModule('/src/components/ui/ConfirmDialog.jsx'));
   ({ default: EventCard } = await vite.ssrLoadModule('/src/components/events/EventCard.jsx'));
+  ({ default: Button } = await vite.ssrLoadModule('/src/components/ui/Button.jsx'));
 });
 
 after(async () => { await vite.close(); });
@@ -59,4 +61,21 @@ test('only identified demonstration events receive the visual badge', () => {
   }));
   assert.match(demo, /Evento demonstrativo/);
   assert.doesNotMatch(regular, /Evento demonstrativo/);
+});
+
+test('button variants keep explicit colors, focus and disabled states', () => {
+  const emerald = renderToStaticMarkup(createElement(Button, { variant: 'primary', disabled: true }, 'Novo Projeto'));
+  assert.match(emerald, /bg-emerald-600/);
+  assert.match(emerald, /hover:bg-emerald-500/);
+  assert.match(emerald, /text-white/);
+  assert.match(emerald, /focus-visible:ring-2/);
+  assert.match(emerald, /disabled:opacity-70/);
+  assert.match(emerald, /disabled=""/);
+
+  const dark = renderToStaticMarkup(createElement(Button, { variant: 'dark', type: 'submit' }, 'Salvar Alterações'));
+  assert.match(dark, /bg-slate-800/);
+  assert.match(dark, /hover:bg-slate-700/);
+  assert.match(dark, /text-white/);
+  assert.match(dark, /border-slate-800/);
+  assert.match(dark, /focus-visible:ring-2/);
 });
