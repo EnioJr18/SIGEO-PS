@@ -164,6 +164,20 @@ O SIGEO-PS 2.0 tem frontend e backend separados. Uma atualização do site na Ve
 
 A massa preparada para a apresentação acadêmica inclui **quatro contas demonstrativas e 16 eventos**, com cenários de inscrição, espera, cancelamento, avaliação e recomendações. A carga de produção exige validação inequívoca do destino, execução prévia em dry-run e autorização específica; o comando local de testes não permite gravar em produção. Eventos preexistentes são preservados e sua origem não é presumida.
 
-## 📄 Licença e autoria
+## 📄 Licença
+Este projeto está sob a licença MIT. Veja o arquivo LICENSE para mais detalhes.
 
-O arquivo [LICENSE](LICENSE) ainda não define condições de licenciamento. Projeto acadêmico desenvolvido por Enio Jr. 🤝
+
+## 🤝 Contribuição
+Contribuições são bem-vindas! Sinta-se à vontade para abrir issues ou enviar pull requests.
+
+## 🧑🏻‍💻 Autores
+* **Enio Jr.**
+* **David Gabriel**
+* **Guilherme Pontes**
+* **Entony Richard**
+* **Matheus Henrique**
+* **Kelven Eduardo**
+
+
+**Desenvolvido para fins de acadêmicos e portfólio desenvolvido por Enio Jr. e Equipe 🤝🧑🏻‍💻**
