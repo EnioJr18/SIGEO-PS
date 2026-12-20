@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "vite build --emptyOutDir",
     "lint": "eslint .",
-    "test": "node --test",
-    "preview": "vite preview"
+    "test": "node --test tests/unit/*.test.js tests/integration/*.test.js",
+    "preview": "vite preview",
+    "test:browser": "node tests/browser/application.cjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
