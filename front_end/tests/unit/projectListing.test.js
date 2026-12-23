@@ -27,7 +27,8 @@ test("limites de paginação e ajuste de página", () => {
   }
 });
 
-test("busca e categoria combinadas antes da ordenação e paginação", () => {
+test("busca e categoria combinadas antes da ordenação e paginação", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T12:00:00Z") });
   const events = [future(1, 20), future(2, 21, "saude"), future(3, 22)];
   const selected = events.filter(
     (e) => e.titulo.includes("Projeto") && e.categoria === "educacao",
@@ -38,7 +39,8 @@ test("busca e categoria combinadas antes da ordenação e paginação", () => {
   );
 });
 
-test("futuros antecedem históricos e ordenações têm desempate por ID", () => {
+test("futuros antecedem históricos e ordenações têm desempate por ID", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T12:00:00Z") });
   const events = [
     future(2),
     future(1),
