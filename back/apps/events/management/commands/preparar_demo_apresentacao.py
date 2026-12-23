@@ -17,7 +17,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.events.models import AvaliacaoEvento, EventoSocial, Inscricao
-from apps.events.services import cancelar_inscricao, inscrever_participante, pode_avaliar_inscricao
+from apps.events.services.enrollments import cancelar_inscricao, inscrever_participante, pode_avaliar_inscricao
 from apps.users.models import UserPreference
 
 MARK = '[DEMO SIGEO 16DEZ]'

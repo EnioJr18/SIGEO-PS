@@ -107,7 +107,6 @@ INSTALLED_APPS = [
     'django_filters',
     'apps.users',
     'apps.events',
-    'apps.impact',
     'apps.ai_integration',
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',

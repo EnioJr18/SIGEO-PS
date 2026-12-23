@@ -12,7 +12,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.events.models import EventoSocial, Inscricao
-from apps.events.services import cancelar_inscricao, inscrever_participante
+from apps.events.services.enrollments import cancelar_inscricao, inscrever_participante
 from apps.users.models import UserPreference
 
 

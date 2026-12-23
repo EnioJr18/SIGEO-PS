@@ -2,7 +2,7 @@ from django.contrib.gis.geos import Point
 from django.db import transaction
 from rest_framework import serializers
 from .models import AvaliacaoEvento, EventoSocial, Inscricao
-from .services import inscrever_participante, pode_avaliar_inscricao
+from apps.events.services.enrollments import inscrever_participante, pode_avaliar_inscricao
 from .geocoding import search_nominatim
 from .demo import is_demo_event, preserve_demo_description, public_demo_description
 from sigeo_core.normalization import normalize_string_list
