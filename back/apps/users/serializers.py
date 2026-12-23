@@ -8,8 +8,8 @@ from .models import (
     ClosureCancellationAuthorization, ClosureCommunication, ClosurePreparation, CustomUser, PrivacyRequest,
     PrivacyRequestEvent, UserPreference,
 )
-from .closure import ADMIN_TRANSITIONS, public_message_for
-from .closure_preparation import COMMUNICATION_REASONS, _can_contact_by_email
+from apps.users.services.privacy.requests import ADMIN_TRANSITIONS, public_message_for
+from apps.users.services.privacy.preparation import COMMUNICATION_REASONS, _can_contact_by_email
 from sigeo_core.domain_choices import AVAILABLE_PERIOD_CHOICES, EVENT_CATEGORY_CHOICES, WEEKDAY_CHOICES
 from sigeo_core.normalization import normalize_string_list
 

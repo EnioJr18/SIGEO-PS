@@ -59,16 +59,22 @@ back/
   apps/users/            # Contas, perfis, preferências e privacidade
   apps/events/           # Eventos, inscrições, avaliações e recomendações
   apps/ai_integration/   # Chatbot, descrições e explicações
-  apps/impact/           # Indicadores
   sigeo_core/            # Configurações, URLs e infraestrutura Django
   Dockerfile
   requirements.txt
+  tests/                # users, events, ai_integration e core
 front_end/
-  src/components/       # Componentes compartilhados
-  src/pages/            # Telas da aplicação
-  src/api.js             # Comunicação com a API
+  src/app/              # Composição, rotas e coordenação
+  src/layouts/          # Cabeçalho, menu mobile e rodapé
+  src/features/         # Páginas, hooks e serviços por funcionalidade
+  src/shared/           # HTTP, componentes e utilitários reutilizáveis
+  tests/                # Testes unitários, integração e navegador
+docs/
+  architecture/         # Arquitetura atual e registro da Sprint 1
+  development/          # Ambiente e comandos de testes
+  deployment/           # Runbook de atualização controlada
+  audits/               # Auditorias e homologação históricas
 compose.yaml             # Ambiente local
-RELEASE_SIGEO_2_0.md     # Runbook de atualização controlada
 ```
 
 ## 🚀 Execução local
@@ -136,16 +142,11 @@ Substitua os marcadores pelas credenciais do seu Compose local. Dependências ge
 
 Em produção, revise TLS, proxy HTTPS, PostGIS, Redis privado, domínio da API e origens CORS antes de publicar. Segredos ficam fora do Git. O backend usa JWT Bearer para a API e limita chamadas sensíveis por usuário e IP; o Redis compartilhado sustenta esses limites. O endpoint `/api/health/` verifica banco e Redis.
 
-Migrations de produção, pausa de gravações, backup, publicação manual e recuperação têm ordem e critérios próprios no [runbook de release](RELEASE_SIGEO_2_0.md). O README não substitui essas aprovações. A autorização e execução de encerramentos administrativos continuam sujeitas aos bloqueios jurídicos e operacionais descritos no runbook.
+Migrations de produção, pausa de gravações, backup, publicação manual e recuperação têm ordem e critérios próprios no [runbook de release](docs/deployment/RELEASE_SIGEO_2_0.md). O README não substitui essas aprovações. A autorização e execução de encerramentos administrativos continuam sujeitas aos bloqueios jurídicos e operacionais descritos no runbook.
 
 ## 🧪 Testes e verificações
 
-No ambiente local isolado:
-
-```powershell
-docker compose --profile test run --rm test
-docker compose exec backend python manage.py check
-```
+Para testar o backend sem reutilizar bancos persistentes, siga o [roteiro com PostgreSQL/PostGIS e Redis descartáveis](docs/development/DEVELOPMENT.md#suíte-backend-em-recursos-descartáveis). Ele documenta a coleta por pytest e Django, a execução completa e os checks sem tocar no ambiente de desenvolvimento.
 
 No frontend:
 
@@ -153,6 +154,7 @@ No frontend:
 cd front_end
 npm test
 npm run lint
+$env:VITE_API_URL = 'https://sigeops.onrender.com/api'
 npm run build
 ```
 
@@ -160,7 +162,7 @@ Os testes backend usam um banco dedicado; não execute a suíte apontando para N
 
 ## 📌 Estado e limites da demonstração
 
-O SIGEO-PS 2.0 tem frontend e backend separados. Uma atualização do site na Vercel não comprova que o serviço Render e o esquema Neon receberam a mesma versão. A publicação coordenada depende da verificação das revisões, das migrations e dos critérios do [runbook](RELEASE_SIGEO_2_0.md).
+O SIGEO-PS 2.0 tem frontend e backend separados. Uma atualização do site na Vercel não comprova que o serviço Render e o esquema Neon receberam a mesma versão. A publicação coordenada depende da verificação das revisões, das migrations e dos critérios do [runbook](docs/deployment/RELEASE_SIGEO_2_0.md).
 
 A massa preparada para a apresentação acadêmica inclui **quatro contas demonstrativas e 16 eventos**, com cenários de inscrição, espera, cancelamento, avaliação e recomendações. A carga de produção exige validação inequívoca do destino, execução prévia em dry-run e autorização específica; o comando local de testes não permite gravar em produção. Eventos preexistentes são preservados e sua origem não é presumida.
 
@@ -181,3 +183,5 @@ Contribuições são bem-vindas! Sinta-se à vontade para abrir issues ou enviar
 
 
 **Desenvolvido para fins de acadêmicos e portfólio desenvolvido por Enio Jr. e Equipe 🤝🧑🏻‍💻**
+
+A organização da versão 2.1 está documentada em [Arquitetura](docs/architecture/ARCHITECTURE.md) e [Desenvolvimento](docs/development/DEVELOPMENT.md). Os registros históricos continuam em `docs/audits/` e `docs/deployment/`.

@@ -10,7 +10,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from apps.events.models import EventoSocial, Inscricao
-from apps.events.services import cancelar_inscricao, inscrever_participante
+from apps.events.services.enrollments import cancelar_inscricao, inscrever_participante
 
 
 DEMO_PREFIX = "[SIGEO-PS 2E.1 DEMO]"

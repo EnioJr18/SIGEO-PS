@@ -1,7 +1,6 @@
+from .selectors import filter_event_location, impact_summary, received_enrollments
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Avg, Count
-from django.utils import timezone
 from rest_framework import generics, filters, status
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
@@ -12,10 +11,7 @@ from .serializers import (
     InscricaoSerializer,
     RecommendationResultSerializer,
 )
-from django.contrib.gis.geos import Point
-from django.contrib.gis.measure import D
-from rest_framework.exceptions import PermissionDenied, ValidationError
-import math
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from rest_framework.views import APIView
@@ -25,7 +21,7 @@ from apps.users.permissions import (
     IsOrganizerAdminOrReadOnly,
     IsOrganizerOrAdmin,
 )
-from .services import cancelar_inscricao, pode_avaliar_inscricao
+from apps.events.services.enrollments import cancelar_inscricao, pode_avaliar_inscricao
 from sigeo_core.throttling import ScopedRateLimitMixin
 from .geocoding import search_nominatim
 from .recommendations import calcular_recomendacoes
@@ -86,29 +82,7 @@ class EventoSocialListCreateView(ScopedRateLimitMixin, generics.ListCreateAPIVie
     def get_queryset(self):
         queryset = super().get_queryset()
 
-        lat = self.request.query_params.get('lat')
-        lon = self.request.query_params.get('lon')
-        raio = self.request.query_params.get('raio')
-
-        if any(value is not None for value in (lat, lon, raio)):
-            if not all(value is not None and value.strip() for value in (lat, lon, raio)):
-                raise ValidationError({'localizacao': 'Informe lat, lon e raio juntos.'})
-            try:
-                latitude, longitude, radius = (float(value) for value in (lat, lon, raio))
-            except ValueError as exc:
-                raise ValidationError({'localizacao': 'Informe valores numéricos para lat, lon e raio.'}) from exc
-            if not all(math.isfinite(value) for value in (latitude, longitude, radius)):
-                raise ValidationError({'localizacao': 'Informe valores finitos para lat, lon e raio.'})
-            if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
-                raise ValidationError({'localizacao': 'Latitude ou longitude fora dos limites geográficos.'})
-            if not 0 < radius <= 500:
-                raise ValidationError({'raio': 'O raio deve ser maior que zero e no máximo 500 km.'})
-            ponto_usuario = Point(longitude, latitude, srid=4326)
-            queryset = queryset.filter(
-                localizacao__distance_lte=(ponto_usuario, D(km=radius))
-            )
-
-        return queryset
+        return filter_event_location(queryset, self.request.query_params)
         
 
 
@@ -220,26 +194,8 @@ class InscricoesRecebidasView(generics.ListAPIView):
     permission_classes = [IsOrganizerOrAdmin]
 
     def get_queryset(self):
-        evento_id = self.request.query_params.get('evento')
-        eventos_autorizados = EventoSocial.objects.all()
-        if self.request.user.role != 'admin':
-            eventos_autorizados = eventos_autorizados.filter(organizador=self.request.user)
+        return received_enrollments(self.request.user, self.request.query_params.get('evento'))
 
-        inscricoes = Inscricao.objects.filter(
-            evento__in=eventos_autorizados,
-        ).select_related('participante', 'evento')
-        if evento_id is not None:
-            if (
-                not evento_id.isascii()
-                or not evento_id.isdecimal()
-                or len(evento_id) > 19
-                or int(evento_id) < 1
-            ):
-                raise ValidationError({'evento': 'Informe um ID de evento válido.'})
-            evento = get_object_or_404(eventos_autorizados, pk=int(evento_id))
-            return inscricoes.filter(evento=evento)
-
-        return inscricoes
 
 
 class AvaliarEventoView(ScopedRateLimitMixin, APIView):
@@ -292,46 +248,5 @@ class ImpactoSocialView(APIView):
     permission_classes = [IsOrganizerOrAdmin]
 
     def get(self, request):
-        hoje = timezone.now()
-        eventos = EventoSocial.objects.all()
-        if request.user.role != 'admin' or not request.user.is_staff:
-            eventos = eventos.filter(organizador=request.user)
-        inscricoes_confirmadas = Inscricao.objects.filter(evento__in=eventos, status='confirmada')
-        avaliacoes = AvaliacaoEvento.objects.filter(evento__in=eventos)
-        User = get_user_model()
-
-        categorias = list(
-            eventos.values('categoria')
-            .annotate(total=Count('id'))
-            .order_by('-total', 'categoria')
-        )
-        total_por_categoria = max([item['total'] for item in categorias], default=0)
-
-        proximos_eventos = list(
-            eventos.filter(data_hora__gte=hoje, cancelado=False)
-            .order_by('data_hora')
-            .values('id', 'titulo', 'categoria', 'data_hora', 'endereco_texto')[:5]
-        )
-
-        media_avaliacao = avaliacoes.aggregate(media=Avg('nota'))['media']
-
-        return Response({
-            'escopo': 'global' if request.user.role == 'admin' and request.user.is_staff else 'organizador',
-            'total_projetos': eventos.count(),
-            'total_inscricoes_confirmadas': inscricoes_confirmadas.count(),
-            'participantes_unicos': inscricoes_confirmadas.values('participante').distinct().count(),
-            'total_organizadores': User.objects.filter(role='organizador').count() if request.user.role == 'admin' and request.user.is_staff else 1,
-            'eventos_realizados': eventos.filter(data_hora__lt=hoje, cancelado=False).count(),
-            'proximos_eventos': proximos_eventos,
-            'categorias': [
-                {
-                    'categoria': item['categoria'] or 'outro',
-                    'total': item['total'],
-                    'percentual': round((item['total'] / total_por_categoria) * 100) if total_por_categoria else 0,
-                }
-                for item in categorias
-            ],
-            'media_avaliacao': round(media_avaliacao, 1) if media_avaliacao is not None else None,
-            'total_avaliacoes': avaliacoes.count(),
-        })
+        return Response(impact_summary(request.user))
     

@@ -6,12 +6,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from sigeo_core.throttling import ScopedRateLimitMixin
-from .closure import review_closure
-from .closure_preparation import (
+from apps.users.services.privacy.requests import review_closure
+from apps.users.services.privacy.preparation import (
     affected_enrollments, inspect_closure, preparation_is_stale,
     register_preparation, update_communication,
 )
-from .closure_execution import authorize_closure, closure_eligibility, execute_closure, reactivate_closure, reset_closure_authorization
+from apps.users.services.privacy.execution import authorize_closure, closure_eligibility, execute_closure, reactivate_closure, reset_closure_authorization
 from .models import ClosureCancellationAuthorization, ClosureCommunication, ClosurePreparation, PrivacyRequest
 from .permissions import CanExecutePrivacyRequest, CanInspectPrivacyRequest, CanReviewPrivacyRequest
 from .serializers import (
